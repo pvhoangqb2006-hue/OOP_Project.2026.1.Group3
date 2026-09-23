@@ -1,18 +1,556 @@
-## Getting Started
+# Fashion E-Commerce Web with a Recommendation System
 
-Welcome to the VS Code Java world. Here is a guideline to help you get started to write Java code in Visual Studio Code.
+A fashion e-commerce platform with an integrated recommendation system, designed around a Java backend, a PostgreSQL database, and an independent recommendation component.
 
-## Folder Structure
+---
 
-The workspace contains two folders by default, where:
+## Table of Contents
 
-- `src`: the folder to maintain sources
-- `lib`: the folder to maintain dependencies
+- [Introduction](#introduction)
+- [Goals](#goals)
+- [Features](#features)
+- [System Architecture](#system-architecture)
+- [Core Components](#core-components)
+- [System Flows](#system-flows)
+- [Recommendation Component](#recommendation-component)
+- [Planned API](#planned-api)
+- [Project Structure](#project-structure)
+- [Development Roadmap](#development-roadmap)
+- [Team Responsibilities](#team-responsibilities)
+- [Testing](#testing)
+- [Security and Operations](#security-and-operations)
+- [Development Conventions](#development-conventions)
+- [License](#license)
 
-Meanwhile, the compiled output files will be generated in the `bin` folder by default.
+---
 
-> If you want to customize the folder structure, open `.vscode/settings.json` and update the related settings there.
+## Introduction
 
-## Dependency Management
+Fashion E-Commerce Web with a Recommendation System is an e-commerce application focused on fashion products. In addition to standard shopping features, the system provides relevant content based on the user's context and behavior.
 
-The `JAVA PROJECTS` view allows you to manage your dependencies. More details can be found [here](https://github.com/microsoft/vscode-java-dependency#manage-dependencies).
+The project follows a modular design to ensure that it is:
+
+- Easy to develop and test in independent parts.
+- Easy to extend or replace at the component level.
+- Able to keep e-commerce business logic separate from the recommendation component.
+- Able to fall back gracefully when the recommendation component is unavailable.
+- Ready to scale after the first stable release.
+
+---
+
+## Goals
+
+### Product goals
+
+- Provide a complete fashion browsing and shopping experience.
+- Help users find products quickly through search, filtering, and sorting.
+- Display relevant product collections across different areas of the website.
+- Record user behavior to evaluate and improve the experience.
+- Support both anonymous visitors and authenticated users.
+
+### Technical goals
+
+- Apply OOP principles and clear separation of responsibilities in the backend.
+- Manage the database through migrations and data-integrity constraints.
+- Allow the frontend to communicate only with the Java backend's public API.
+- Access the recommendation component through a stable contract.
+- Trace important requests through request IDs.
+- Provide logging, health checks, metrics, and fallback behavior.
+
+---
+
+## Features
+
+### Catalog
+
+- Browse product lists and product details.
+- Search by keyword.
+- Filter by category, price range, and status.
+- Sort and paginate on the server.
+- Display product variants.
+
+### Accounts
+
+- Register and sign in.
+- Create anonymous browsing sessions.
+- Manage basic user information.
+- Merge anonymous session data after sign-in.
+
+### Shopping
+
+- Add or remove favorite products.
+- Add, update, and remove cart items.
+- Manage item quantities.
+- Create and track orders.
+
+### Recommendations
+
+- Recommended content on the home page.
+- Related products on product-detail pages.
+- Personalized content when sufficient context is available.
+- Cart-aware recommendations.
+- Fallback results when the recommendation component is unavailable.
+
+### Behavior tracking
+
+- Impression.
+- Click.
+- View and dwell time.
+- Favorite.
+- Add/remove cart.
+- Purchase.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    CLIENT[Web Client] -->|HTTPS / JSON| API[Java Backend]
+    API --> AUTH[Identity & Security]
+    API --> CATALOG[Catalog]
+    API --> COMMERCE[Cart & Order]
+    API --> REC[Recommendation Orchestrator]
+    API --> DB[(PostgreSQL)]
+    API --> CACHE[(Cache)]
+    REC --> PACKAGE[Recommendation Component]
+```
+
+### Communication rules
+
+```text
+Frontend → Java Backend → Recommendation Component
+                         → PostgreSQL
+                         → Cache
+```
+
+The following direct connections are not allowed:
+
+```text
+Frontend → Database
+Frontend → Recommendation Component
+Recommendation Component → User Interface
+```
+
+The Java backend is the frontend's single entry point and applies business rules before returning data.
+
+---
+
+## Core Components
+
+### Java backend
+
+The backend uses Java 25 and Spring Boot 3 and is responsible for:
+
+- The public REST API.
+- Authentication and authorization.
+- Catalog, favorites, cart, and orders.
+- Event collection.
+- Recommendation request orchestration.
+- Product validity and availability checks.
+- Caching, fallback behavior, and auditing.
+- Logging, metrics, and health checks.
+
+The source code is organized around domain boundaries:
+
+```text
+com.project.fashion
+├── domain
+├── application
+├── infrastructure
+├── presentation
+└── shared
+```
+
+Core principles:
+
+- Controllers do not contain business logic.
+- The domain layer does not depend on HTTP or database frameworks.
+- Persistence and external services are accessed through interfaces.
+- Database entities are not returned directly through the public API.
+- Every module has a clear and limited responsibility.
+
+### PostgreSQL
+
+PostgreSQL is the system of record for business data, including:
+
+- Users and sessions.
+- Products, categories, and variants.
+- Interaction events.
+- Favorites and carts.
+- Orders and order items.
+- Recommendation requests required for auditing.
+
+Database schema changes are managed through migrations. Data imports must be safely repeatable and must not create duplicate records.
+
+### Frontend
+
+The frontend is responsible for:
+
+- Rendering data returned by the Java backend.
+- Managing user-interface state.
+- Sending events at the appropriate time.
+- Providing loading, empty, and error states.
+- Avoiding local files as the official store for business data.
+- Avoiding freely supplied URL identifiers as a substitute for authentication.
+
+---
+
+## System Flows
+
+### Product browsing
+
+```text
+User opens the catalog
+→ Frontend calls the Product API
+→ Backend queries PostgreSQL
+→ Backend returns paginated data
+→ Frontend renders the products
+```
+
+### Event collection
+
+```text
+User performs an action
+→ Frontend creates an event ID
+→ Java backend validates the request
+→ Backend validates the session, user, and product
+→ Backend stores the event idempotently
+→ Backend acknowledges the event
+```
+
+### Recommendation request
+
+```text
+Frontend sends a request
+→ Java backend identifies the user/session context
+→ Recommendation orchestrator invokes the packaged component
+→ Backend validates products and applies business rules
+→ Backend records the request for auditing
+→ Backend returns the product list
+→ Frontend sends impressions/clicks with the request ID
+```
+
+### Checkout
+
+```text
+User confirms the cart
+→ Backend validates products and quantities
+→ Backend creates the order in a transaction
+→ Backend updates the related state
+→ Backend records a purchase event
+→ Backend returns the result
+```
+
+---
+
+## Recommendation Component
+
+The Java backend communicates with the component only through an abstraction:
+
+```java
+public interface RecommendationProvider {
+    RecommendationResult recommend(RecommendationContext context);
+}
+```
+
+The backend uses a mock provider during development. The production component will be added only after it has been completed and packaged.
+
+### High-level integration contract
+
+The backend supplies the required context and the requested result limit. The component returns:
+
+- The component version.
+- A ranked list of product IDs.
+- A score or priority order.
+- A reason code suitable for display or auditing.
+- Fallback information when applicable.
+- Processing time.
+
+Complete product metadata remains the responsibility of the Java backend and is loaded from the database. The recommendation component does not replace the catalog service.
+
+### Integration status
+
+| Item | Status |
+| --- | --- |
+| Java integration interface | Planned |
+| Mock provider | Planned |
+| Packaged recommendation component | Not yet published |
+| Integration tests | Awaiting the completed package |
+| Production deployment | Not deployed |
+
+Detailed technical information will be added only after the component is complete and approved for publication.
+
+---
+
+## Planned API
+
+OpenAPI will be the official contract between the frontend and backend.
+
+### Identity
+
+```http
+POST /api/v1/auth/register
+POST /api/v1/auth/login
+POST /api/v1/auth/refresh
+POST /api/v1/sessions/anonymous
+GET  /api/v1/users/me
+```
+
+### Catalog
+
+```http
+GET /api/v1/products
+GET /api/v1/products/{productId}
+GET /api/v1/products/{productId}/related
+GET /api/v1/categories
+```
+
+### Events
+
+```http
+POST /api/v1/events
+POST /api/v1/events/batch
+```
+
+### Recommendations
+
+```http
+GET /api/v1/recommendations/home
+GET /api/v1/recommendations/personalized
+GET /api/v1/recommendations/cart
+```
+
+### Favorites, cart, and orders
+
+```http
+GET    /api/v1/favorites
+POST   /api/v1/favorites/{productId}
+DELETE /api/v1/favorites/{productId}
+
+GET    /api/v1/cart
+POST   /api/v1/cart/items
+PATCH  /api/v1/cart/items/{itemId}
+DELETE /api/v1/cart/items/{itemId}
+
+POST /api/v1/orders
+GET  /api/v1/orders/{orderId}
+```
+
+### Operations
+
+```http
+GET /actuator/health
+GET /actuator/prometheus
+```
+
+---
+
+## Project Structure
+
+Target structure:
+
+```text
+fashion-ecommerce/
+├── src/                         # Java application source and tests
+│   ├── main/
+│   │   ├── java/                # Production Java source
+│   │   │   └── com/project/fashion/
+│   │   │       ├── domain/       # Business model and rules
+│   │   │       ├── application/  # Use cases and application ports
+│   │   │       ├── infrastructure/ # Persistence and external adapters
+│   │   │       ├── presentation/ # REST controllers and API DTOs
+│   │   │       └── shared/       # Stable cross-cutting primitives
+│   │   └── resources/            # Runtime configuration and resources
+│   └── test/                      # Java unit and integration tests
+│       └── java/com/project/fashion/
+├── frontend/                      # Web client application
+├── database/                      # Database assets outside application code
+│   ├── migrations/                # Versioned schema changes
+│   └── seed/                      # Deterministic local/test data
+├── recommendation-package/        # Published integration package only
+├── deployment/                    # Container and environment definitions
+├── docs/                          # Public project documentation
+│   ├── architecture/              # Diagrams and architecture decisions
+│   ├── api/                       # OpenAPI contract and examples
+│   └── database/                  # ERD and data dictionary
+├── Design/                      # Existing design artifacts
+├── tests/                         # Tests spanning multiple components
+│   ├── contract/                  # Producer/consumer compatibility tests
+│   └── end-to-end/                # Complete user-flow tests
+└── README.md
+```
+
+Large artifacts, datasets, credentials, and temporary files must not be committed directly to Git.
+
+---
+
+## Development Roadmap
+
+### Phase 1 — Contracts and foundation
+
+- Finalize scope and acceptance criteria.
+- Finalize the data schema, event schema, and OpenAPI contract.
+- Initialize Spring Boot and the module structure.
+- Design the database and migrations.
+- Prepare the frontend against a mock API.
+- Create a mock recommendation provider.
+
+### Phase 2 — Vertical slice
+
+```text
+Catalog
+→ Anonymous session
+→ Event tracking
+→ Mock recommendation
+→ Frontend display
+→ Integration test
+```
+
+The goal of this phase is to deliver an end-to-end working system without depending on the unfinished component.
+
+### Phase 3 — E-commerce domain
+
+- Authentication and user profiles.
+- Favorites.
+- Cart and quantities.
+- Checkout and orders.
+- Purchase events.
+
+### Phase 4 — Recommendation integration
+
+- Receive the released package.
+- Verify its version and checksum.
+- Connect it through `RecommendationProvider`.
+- Add timeouts, circuit breaking, and fallback behavior.
+- Run contract, performance, and failure tests.
+- Deploy it in a controlled environment before activation.
+
+### Phase 5 — Finalization
+
+- Security review.
+- Caching and query optimization.
+- Logging, metrics, and dashboards.
+- End-to-end and load testing.
+- Docker and CI/CD.
+- Release candidate.
+
+### Parallel workstreams
+
+```text
+Database: ERD → migrations → seed/import → tuning
+Backend: bootstrap → catalog/auth/events → commerce → integration
+Frontend: wireframes → mock API → pages → tracking → E2E
+Recommendation: private development → package → compatibility test
+```
+
+The workstreams synchronize at the contract, vertical-slice, package-integration, and release gates.
+
+---
+
+## Team Responsibilities
+
+| Role | Main responsibilities |
+| --- | --- |
+| Team Lead / Backend Lead | Architecture, contracts, backend integration, reviews, and release decisions |
+| Data/Database Engineer | PostgreSQL, migrations, imports, event storage, backup, and tuning |
+| Java Backend Engineer | REST API, persistence, security, commerce, and integration tests |
+| Frontend & QA Engineer | UI, API client, event tracking, contract tests, and E2E tests |
+
+The recommendation component is developed separately and is delivered only as a verified package or service.
+
+---
+
+## Testing
+
+### Backend
+
+- Unit tests for domain and application services.
+- Repository and migration tests with PostgreSQL Testcontainers.
+- Authentication and authorization tests.
+- Event idempotency tests.
+- Transaction tests for checkout.
+- Contract tests against mock and packaged recommendation components.
+- Failure tests for unavailable or timed-out dependencies.
+
+### Frontend
+
+- Search, filtering, sorting, and pagination.
+- Anonymous and authenticated sessions.
+- Impression, click, view, and purchase tracking.
+- Favorites, cart, and checkout.
+- Loading, error, empty, and fallback states.
+
+### End-to-end
+
+```text
+Open the website
+→ Create a session
+→ Browse products
+→ View recommended content
+→ Open a product
+→ Add it to the cart
+→ Check out
+→ Record the event
+```
+
+### Release gates
+
+- Migrations can build a clean database.
+- The public API matches the OpenAPI contract.
+- The system never returns nonexistent or unavailable products.
+- A recommendation component with an incompatible version must be rejected.
+- Dependency failures trigger controlled fallback behavior.
+- Released artifacts contain no credentials or private data.
+
+---
+
+## Security and Operations
+
+### Security
+
+- Load secrets from the environment or a secret manager.
+- Rotate any credential that has previously been exposed.
+- Never expose source code, configuration, or artifacts through static routes.
+- Apply authentication, authorization, CORS, and rate limiting.
+- Never log passwords, tokens, or sensitive data.
+- Validate input and encode displayed data.
+
+### Observability
+
+- API latency and error rate.
+- Database latency and connection usage.
+- Event-ingestion rate.
+- Recommendation latency, availability, and fallback rate.
+- Empty-result rate.
+- Business conversions associated with recommendation requests.
+
+---
+
+## Development Conventions
+
+### Git workflow
+
+```text
+feature/backend-*
+feature/database-*
+feature/frontend-*
+integration/recommendation-*
+```
+
+### Definition of Done
+
+A task is complete when:
+
+- The code has been reviewed.
+- Automated tests pass.
+- Related documentation and contracts are updated.
+- No secret or machine-specific path is included.
+- Appropriate error handling and logging are present.
+- Integration with upstream and downstream components has been verified.
+
+---
+
+## License
+
+To be determined. A suitable license will be selected before the project is publicly released.
