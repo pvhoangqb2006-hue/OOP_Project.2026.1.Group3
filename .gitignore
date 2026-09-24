@@ -1,0 +1,35 @@
+# Java build output
+bin/
+target/
+out/
+*.class
+
+# IDE files
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+
+# Frontend dependencies and build output
+frontend/node_modules/
+frontend/dist/
+frontend/.next/
+
+# Local data and packaged recommendation artifacts
+data/
+recommendation-package/*
+!recommendation-package/.gitkeep
+!recommendation-package/README.md
