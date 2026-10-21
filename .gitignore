@@ -24,12 +24,12 @@ out/
 Thumbs.db
 
 # Frontend dependencies and build output
-frontend/node_modules/
+node_modules/
 frontend/dist/
 frontend/.next/
 
-# Local data and packaged recommendation artifacts
+# Generated Vaadin resources (recreated by the backend tooling)
+backend/src/main/frontend/generated/
+
+# Local datasets
 data/
-recommendation-package/*
-!recommendation-package/.gitkeep
-!recommendation-package/README.md

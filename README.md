@@ -2,6 +2,10 @@
 
 A fashion e-commerce platform with an integrated recommendation system, designed around a Java backend, a PostgreSQL database, and an independent recommendation component.
 
+Current implementation: a Spring Boot starter with `GET /` returning `Hello World!` and one application-context test. The business features and APIs below are planned.
+
+The four-person team works in [backend/](backend/README.md), [frontend/](frontend/README.md), and [database/](database/README.md). Backend design documents live in [backend/backend-design/](backend/backend-design/README.md); shared diagrams and documentation live in [docs/](docs/README.md).
+
 ---
 
 ## Table of Contents
@@ -140,7 +144,7 @@ The Java backend is the frontend's single entry point and applies business rules
 
 ### Java backend
 
-The backend uses Java 25 and Spring Boot 3 and is responsible for:
+The backend is configured with Java 25, Spring Boot 4.1.1, and Vaadin 25.2.8. Its planned responsibilities are:
 
 - The public REST API.
 - Authentication and authorization.
@@ -151,16 +155,15 @@ The backend uses Java 25 and Spring Boot 3 and is responsible for:
 - Caching, fallback behavior, and auditing.
 - Logging, metrics, and health checks.
 
-The source code is organized around domain boundaries:
+The backend has a single Maven module and one short Java root package:
 
 ```text
-com.project.fashion
-├── domain
-├── application
-├── infrastructure
-├── presentation
-└── shared
+backend/src/main/java/group3/
+├── MainApplication.java
+└── HelloController.java
 ```
+
+Tests mirror this package under `backend/src/test/java/group3/`. Create packages such as `controller`, `service`, `model`, `repository`, and `dto` only when implementing classes that need them. Do not pre-create empty layers or feature modules. Keep all application classes under `group3` so Spring can discover them.
 
 Core principles:
 
@@ -348,40 +351,49 @@ GET /actuator/prometheus
 
 ## Project Structure
 
-Target structure:
+Current structure (generated build output omitted):
 
 ```text
 fashion-ecommerce/
-├── src/                         # Java application source and tests
-│   ├── main/
-│   │   ├── java/                # Production Java source
-│   │   │   └── com/project/fashion/
-│   │   │       ├── domain/       # Business model and rules
-│   │   │       ├── application/  # Use cases and application ports
-│   │   │       ├── infrastructure/ # Persistence and external adapters
-│   │   │       ├── presentation/ # REST controllers and API DTOs
-│   │   │       └── shared/       # Stable cross-cutting primitives
-│   │   └── resources/            # Runtime configuration and resources
-│   └── test/                      # Java unit and integration tests
-│       └── java/com/project/fashion/
-├── frontend/                      # Web client application
-├── database/                      # Database assets outside application code
-│   ├── migrations/                # Versioned schema changes
-│   └── seed/                      # Deterministic local/test data
-├── recommendation-package/        # Published integration package only
-├── deployment/                    # Container and environment definitions
-├── docs/                          # Public project documentation
-│   ├── architecture/              # Diagrams and architecture decisions
-│   ├── api/                       # OpenAPI contract and examples
-│   └── database/                  # ERD and data dictionary
-├── Design/                      # Existing design artifacts
-├── tests/                         # Tests spanning multiple components
-│   ├── contract/                  # Producer/consumer compatibility tests
-│   └── end-to-end/                # Complete user-flow tests
+├── backend/
+│   ├── backend-design/           # Backend architecture, contracts and acceptance criteria
+│   ├── src/
+│   │   ├── main/
+│   │   │   ├── java/group3/      # Application source
+│   │   │   ├── resources/       # Spring configuration
+│   │   │   └── frontend/        # Existing Vaadin bootstrap
+│   │   └── test/java/group3/     # Java unit and integration tests
+│   ├── pom.xml
+│   ├── mvnw
+│   ├── mvnw.cmd
+│   ├── .mvn/                    # Maven wrapper configuration
+│   └── README.md
+├── frontend/                    # Web client workspace
+├── database/                    # SQL, migrations and seed scripts when implemented
+├── docs/                        # Shared documentation, use-case diagram and Astah source
+├── .gitignore
 └── README.md
 ```
 
+Keep folders only when they contain useful source, assets, or documentation. Add migration, seed, deployment, and cross-system test directories when the first corresponding files are implemented. Packaged recommendation artifacts remain outside Git; document their integration in `backend/backend-design/`.
+
 Large artifacts, datasets, credentials, and temporary files must not be committed directly to Git.
+
+From the repository root, run the backend on Windows:
+
+```powershell
+cd backend
+.\mvnw.cmd spring-boot:run
+```
+
+Run the existing backend tests:
+
+```powershell
+cd backend
+.\mvnw.cmd clean test
+```
+
+On Linux/macOS, use `./mvnw` inside `backend/` instead. Java 25 is required. The existing Vaadin bootstrap remains in the backend; the separate web client is not implemented yet.
 
 ---
 
@@ -452,10 +464,12 @@ The workstreams synchronize at the contract, vertical-slice, package-integration
 
 | Role | Main responsibilities |
 | --- | --- |
-| Team Lead / Backend Lead | Architecture, contracts, backend integration, reviews, and release decisions |
-| Data/Database Engineer | PostgreSQL, migrations, imports, event storage, backup, and tuning |
-| Java Backend Engineer | REST API, persistence, security, commerce, and integration tests |
-| Frontend & QA Engineer | UI, API client, event tracking, contract tests, and E2E tests |
+| Team Lead / Backend Developer | Architecture, contracts, backend features and integration, reviews, and release decisions; works in `backend/` |
+| Backend Developer | Owns agreed backend features, REST API, persistence, security, and tests; works in `backend/` |
+| Database Developer | PostgreSQL, schema, migrations, seed/import, constraints, and query tuning; works in `database/` and coordinates persistence changes with backend developers |
+| Frontend Developer | UI, API client, event tracking, and browser tests; works in `frontend/` |
+
+The two backend developers divide work by feature rather than assigning all controllers to one person and all services to the other. Each developer implements and tests their feature across the required classes; the lead reviews shared contracts. Each team member tests their own changes.
 
 The recommendation component is developed separately and is delivered only as a verified package or service.
 
@@ -464,6 +478,8 @@ The recommendation component is developed separately and is delivered only as a 
 ## Testing
 
 ### Backend
+
+The existing Java test lives in `backend/src/test/java/group3/`. The checks below are planned as their corresponding features are implemented.
 
 - Unit tests for domain and application services.
 - Repository and migration tests with PostgreSQL Testcontainers.
