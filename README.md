@@ -2,7 +2,7 @@
 
 A fashion e-commerce platform with an integrated recommendation system, designed around a Java backend, a PostgreSQL database, and an independent recommendation component.
 
-Current implementation: a Spring Boot starter with `GET /` returning `Hello World!` and one application-context test. The business features and APIs below are planned.
+Current implementation: one Spring Boot web module with session/CSRF authentication, catalog, cart/quotes, orders and integrated domain/application services. The default demo profile uses transactional in-memory snapshots and simulated payment/shipping; PostgreSQL, behavior/profile tracking and Python recommendation integration are planned. See [backend/README.md](backend/README.md) for runnable endpoints and [implementation status](backend/backend-design/09-implementation-status.md) for scope and verification.
 
 The four-person team works in [backend/](backend/README.md), [frontend/](frontend/README.md), and [database/](database/README.md). Backend design documents live in [backend/backend-design/](backend/backend-design/README.md); shared diagrams and documentation live in [docs/](docs/README.md).
 
@@ -144,7 +144,7 @@ The Java backend is the frontend's single entry point and applies business rules
 
 ### Java backend
 
-The backend is configured with Java 25, Spring Boot 4.1.1, and Vaadin 25.2.8. Its planned responsibilities are:
+The backend is configured with Java 25, Spring Boot 4.1.1, and Spring Security. Its planned responsibilities are:
 
 - The public REST API.
 - Authentication and authorization.
@@ -159,11 +159,19 @@ The backend has a single Maven module and one short Java root package:
 
 ```text
 backend/src/main/java/group3/
-├── MainApplication.java
-└── HelloController.java
+├── FashionStoreApplication.java
+├── configuration/           # application, persistence, integration, security, demo
+├── presentation/
+│   ├── http/                # HTTP controllers, errors, filters by responsibility
+│   └── contract/            # Request/response records by business feature
+├── application/             # Use cases by business feature
+│   └── port/                # Persistence, identity, payment and shipping contracts
+├── domain/                  # Account, catalog, cart, order and related business objects
+├── infrastructure/
+└── shared/
 ```
 
-Tests mirror this package under `backend/src/test/java/group3/`. Create packages such as `controller`, `service`, `model`, `repository`, and `dto` only when implementing classes that need them. Do not pre-create empty layers or feature modules. Keep all application classes under `group3` so Spring can discover them.
+Tests live under `backend/src/test/java/group3/`. The packages shown above contain implemented classes; see the [package map](backend/backend-design/10-package-structure.md) for the structure introduced on 29/10/2026. Create additional packages only when implementing classes that need them. Do not pre-create empty layers or feature modules. Keep all application classes under `group3` so Spring can discover them.
 
 Core principles:
 
@@ -288,7 +296,7 @@ Detailed technical information will be added only after the component is complet
 
 ## Planned API
 
-OpenAPI will be the official contract between the frontend and backend.
+OpenAPI will be the official contract between the frontend and backend. This section lists planned feature endpoints; consult [the backend README](backend/README.md#http-api-đã-tích-hợp) for the implemented subset and actual paths.
 
 ### Identity
 
@@ -360,8 +368,7 @@ fashion-ecommerce/
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── java/group3/      # Application source
-│   │   │   ├── resources/       # Spring configuration
-│   │   │   └── frontend/        # Existing Vaadin bootstrap
+│   │   │   └── resources/       # Spring configuration
 │   │   └── test/java/group3/     # Java unit and integration tests
 │   ├── pom.xml
 │   ├── mvnw
@@ -393,7 +400,7 @@ cd backend
 .\mvnw.cmd clean test
 ```
 
-On Linux/macOS, use `./mvnw` inside `backend/` instead. Java 25 is required. The existing Vaadin bootstrap remains in the backend; the separate web client is not implemented yet.
+On Linux/macOS, use `./mvnw` inside `backend/` instead. Java 25 is required. The backend serves REST/JSON; the separate web client is not implemented yet.
 
 ---
 
@@ -479,7 +486,7 @@ The recommendation component is developed separately and is delivered only as a 
 
 ### Backend
 
-The existing Java test lives in `backend/src/test/java/group3/`. The checks below are planned as their corresponding features are implemented.
+Java tests live in `backend/src/test/java/group3/`: domain/application regressions, HTTP session/CSRF/ownership flows, and application-context startup. PostgreSQL/model/E2E benchmarks below remain planned as their corresponding adapters are implemented.
 
 - Unit tests for domain and application services.
 - Repository and migration tests with PostgreSQL Testcontainers.

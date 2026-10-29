@@ -33,3 +33,6 @@ backend/src/main/frontend/generated/
 
 # Local datasets
 data/
+
+# Private backend design documents (local only)
+/backend/backend-design/
