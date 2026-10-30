@@ -14,15 +14,27 @@ import group3.shared.exception.ConflictException;
 import group3.shared.exception.NotFoundException;
 import group3.shared.exception.PaymentDeclinedException;
 import group3.shared.money.Money;
-import java.util.*;
+import java.util.List;
 
+/**
+ * Điều phối khách hàng gửi yêu cầu hoàn tiền và quản lý xử lý yêu cầu. Hoàn tiền trực tuyến được gọi ngoài
+ * giao dịch lưu trữ, với khóa chống hoàn trùng.
+ */
 public final class RefundService {
+  // Repository lưu yêu cầu hoàn tiền.
   private final Repository<RefundRequest> refunds;
+  // Repository lưu đơn hàng.
   private final Repository<Order> orders;
+  // Cổng thu tiền và hoàn tiền.
   private final PaymentGateway gateway;
+  // Ranh giới giao dịch đọc/ghi cho các thao tác dữ liệu.
   private final UnitOfWork tx;
+  // Chính sách xác thực và kiểm tra quyền người thao tác.
   private final AccessPolicy access;
 
+  /**
+   * Nhận và lưu các thành phần phụ thuộc qua constructor để sử dụng trong các phương thức của lớp.
+   */
   public RefundService(
       Repository<RefundRequest> refunds,
       Repository<Order> orders,
@@ -36,6 +48,9 @@ public final class RefundService {
     this.access = access;
   }
 
+  /**
+   * Tạo yêu cầu cho đơn đã giao của chính khách hàng, ngăn yêu cầu trùng chưa bị từ chối.
+   */
   public RefundRequest requestRefund(String orderId, String reason) {
     return tx.write(
         () -> {
@@ -51,6 +66,9 @@ public final class RefundService {
         });
   }
 
+  /**
+   * Cho quản lý xem toàn bộ yêu cầu hoàn tiền.
+   */
   public List<RefundRequest> viewRefundRequests() {
     return tx.read(
         () -> {
@@ -59,7 +77,19 @@ public final class RefundService {
         });
   }
 
+  /**
+   * Khóa luồng hoàn tiền, gọi cổng nếu trả trực tuyến rồi ghi đã hoàn, trả hàng và duyệt yêu cầu.
+   */
   public void approveRefund(String id, String note) {
+    /**
+     * Dữ liệu hoàn tiền cùng người duyệt, chuyển qua ranh giới giao dịch.
+     *
+     * @param orderId ID đơn hàng.
+     * @param transaction Mã giao dịch gốc cần hoàn.
+     * @param amount Số tiền thập phân chính xác.
+     * @param online Có cần gọi cổng hoàn tiền trực tuyến hay không.
+     * @param reviewer ID quản lý phê duyệt.
+     */
     record Command(
         String orderId, String transaction, Money amount, boolean online, String reviewer) {}
     Command command =
@@ -78,9 +108,11 @@ public final class RefundService {
                   order.getPayment().getMethod().isOnline(),
                   manager.getId());
             });
+    // Hoàn trực tuyến ngoài giao dịch; COD được ghi nhận hoàn nội bộ trong mô hình demo.
     try {
       if (command.online()) gateway.refund(command.transaction(), command.amount(), "refund:" + id);
     } catch (PaymentDeclinedException e) {
+      // Chỉ mở lại trạng thái khi chắc chắn nhà cung cấp chưa thực hiện hoàn tiền.
       tx.run(() -> orders.getById(command.orderId()).reversalFailed());
       throw e;
     }
@@ -96,6 +128,9 @@ public final class RefundService {
         });
   }
 
+  /**
+   * Cho quản lý từ chối kèm lý do, chặn từ chối khi hoàn tiền đang thực hiện.
+   */
   public void rejectRefund(String id, String reason) {
     tx.run(
         () -> {

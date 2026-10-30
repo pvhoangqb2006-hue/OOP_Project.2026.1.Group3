@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Backend Console - menu theo vai trò",
+      "request": "launch",
+      "mainClass": "group3.presentation.console.BackendConsole",
+      "projectName": "backend",
+      "console": "integratedTerminal",
+      "encoding": "UTF-8",
+      "vmArgs": "-Dfile.encoding=UTF-8 -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8"
+    }
+  ]
+}

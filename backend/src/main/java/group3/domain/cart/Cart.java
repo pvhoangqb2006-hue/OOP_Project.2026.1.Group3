@@ -11,17 +11,34 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+/**
+ * Quản lý các dòng hàng, số lượng và tổng tiền hiện tại của giỏ. Revision tăng khi giỏ thay đổi để phát hiện
+ * thao tác dựa trên dữ liệu cũ.
+ */
 public class Cart extends BaseEntity {
+  // Phiên bản dữ liệu khi tạo snapshot bằng Java serialization.
+  @java.io.Serial
+  private static final long serialVersionUID = 1L;
 
+  // Giới hạn số lượng cho mỗi biến thể trong giỏ.
   public static final int MAX_QUANTITY = 99;
+  // Phiên bản tăng khi dữ liệu tương ứng thay đổi, dùng để phát hiện xung đột.
   private long revision;
 
+  /**
+   * Trả phiên bản dữ liệu hiện tại.
+   */
   public long getRevision() {
     return revision;
   }
 
-  private final List<CartItem> items = new ArrayList<>();
+  // Các dòng hàng thuộc đối tượng.
+  private final ArrayList<CartItem> items = new ArrayList<>();
 
+  /**
+   * Thêm biến thể hoặc cộng số lượng vào dòng có sẵn; kiểm tra tràn số, giới hạn mua và tồn kho trước khi
+   * tăng revision.
+   */
   public void add(ProductVariant variant, int quantity) {
     Guard.notNull(variant, "Sản phẩm");
     Guard.positive(quantity, "Số lượng");
@@ -41,6 +58,9 @@ public class Cart extends BaseEntity {
     revision++;
   }
 
+  /**
+   * Đặt số lượng mới hợp lệ cho dòng đã có; giữ nguyên revision nếu số lượng không đổi.
+   */
   public void updateQuantity(ProductVariant variant, int quantity) {
     CartItem item = get(variant);
     Guard.positive(quantity, "Số lượng");
@@ -50,14 +70,23 @@ public class Cart extends BaseEntity {
     revision++;
   }
 
+  /**
+   * Xóa dòng ứng với biến thể và chỉ tăng revision khi thực sự xóa được.
+   */
   public void remove(ProductVariant variant) {
     if (items.removeIf(item -> item.getVariant().equals(variant))) revision++;
   }
 
+  /**
+   * Trả danh sách dòng hàng chỉ đọc để việc thêm/xóa phải qua các phương thức của giỏ.
+   */
   public List<CartItem> getItems() {
     return Collections.unmodifiableList(items);
   }
 
+  /**
+   * Cộng thành tiền các dòng theo giá sản phẩm hiện tại.
+   */
   public Money getTotal() {
     Money total = Money.ZERO;
     for (CartItem item : items) {
@@ -66,20 +95,25 @@ public class Cart extends BaseEntity {
     return total;
   }
 
+  /**
+   * Cộng số lượng sản phẩm của tất cả dòng giỏ.
+   */
   public int getTotalQuantity() {
     return items.stream().mapToInt(CartItem::getQuantity).sum();
   }
 
+  /**
+   * Kiểm tra giỏ chưa có dòng hàng nào.
+   */
   public boolean isEmpty() {
     return items.isEmpty();
   }
 
-  void clear() {
-    items.clear();
-    revision++;
-  }
-
+  /**
+   * Trừ các số lượng đã mua khỏi giỏ, xóa dòng hết số lượng và giữ phần hàng chưa mua.
+   */
   public void completePurchase(List<OrderItem> purchased) {
+    // Trừ đúng phần đã mua để không xóa các số lượng còn lại trong giỏ hiện tại.
     for (OrderItem line : purchased) {
       CartItem current = find(line.getVariant());
       if (current != null) {
@@ -91,6 +125,9 @@ public class Cart extends BaseEntity {
     revision++;
   }
 
+  /**
+   * Giới hạn tối đa 99 chiếc cho mỗi biến thể và kiểm tra biến thể có thể bán đủ số lượng.
+   */
   private void checkQuantity(ProductVariant variant, int quantity) {
     if (quantity > MAX_QUANTITY) {
       throw new BusinessRuleException(
@@ -99,6 +136,9 @@ public class Cart extends BaseEntity {
     variant.checkCanSell(quantity);
   }
 
+  /**
+   * Tìm dòng giỏ theo biến thể; trả null nếu chưa có.
+   */
   private CartItem find(ProductVariant variant) {
     return items.stream()
         .filter(item -> item.getVariant().equals(variant))
@@ -106,6 +146,9 @@ public class Cart extends BaseEntity {
         .orElse(null);
   }
 
+  /**
+   * Lấy dòng giỏ theo biến thể hoặc ném lỗi không tìm thấy.
+   */
   private CartItem get(ProductVariant variant) {
     CartItem item = find(variant);
     if (item == null) {

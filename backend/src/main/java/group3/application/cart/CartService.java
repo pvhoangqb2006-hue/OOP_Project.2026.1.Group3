@@ -13,17 +13,32 @@ import group3.domain.catalog.ProductVariant;
 import group3.shared.crypto.Fingerprint;
 import group3.shared.exception.ConflictException;
 import group3.shared.exception.NotFoundException;
-import java.time.*;
+import java.time.Clock;
+import java.time.Duration;
 
+/**
+ * Dịch vụ giỏ hàng của khách hàng hiện tại, phát hành báo giá và kiểm tra revision cùng khóa chống xử lý
+ * trùng khi sửa giỏ.
+ */
 public final class CartService {
+  // Repository lưu tài khoản.
   private final Repository<User> users;
+  // Repository lưu sản phẩm cùng các biến thể.
   private final Repository<Product> products;
+  // Repository lưu báo giá giỏ hàng.
   private final Repository<PriceQuote> quotes;
+  // Ranh giới giao dịch đọc/ghi cho các thao tác dữ liệu.
   private final UnitOfWork tx;
+  // Chính sách xác thực và kiểm tra quyền người thao tác.
   private final AccessPolicy access;
+  // Dịch vụ chống thực thi yêu cầu trùng.
   private final IdempotencyService idempotency;
+  // Nguồn thời gian được truyền vào để kiểm soát hạn và hỗ trợ kiểm thử.
   private final Clock clock;
 
+  /**
+   * Nhận và lưu các thành phần phụ thuộc qua constructor để sử dụng trong các phương thức của lớp.
+   */
   public CartService(
       Repository<User> users,
       Repository<Product> products,
@@ -41,12 +56,24 @@ public final class CartService {
     this.clock = clock;
   }
 
+  /**
+   * Đọc giỏ của khách hàng đang xác thực.
+   */
   public Cart viewCart() {
     return tx.read(() -> access.customer().getCart());
   }
 
+  /**
+   * Gói giỏ và báo giá được lấy trong cùng một giao dịch.
+   *
+   * @param cart Giỏ của khách hàng.
+   * @param quote Báo giá vừa tạo cho giỏ.
+   */
   public record QuotedCart(Cart cart, PriceQuote quote) {}
 
+  /**
+   * Lấy giỏ và tạo báo giá có hiệu lực 10 phút trong cùng giao dịch.
+   */
   public QuotedCart quotedCart() {
     return tx.write(
         () -> {
@@ -57,6 +84,9 @@ public final class CartService {
         });
   }
 
+  /**
+   * Tạo và lưu báo giá 10 phút cho giỏ hiện tại.
+   */
   public PriceQuote quote() {
     return tx.write(
         () -> {
@@ -67,6 +97,9 @@ public final class CartService {
         });
   }
 
+  /**
+   * Đặt số lượng SKU sau khi kiểm tra revision; cùng khóa và nội dung được trả lại kết quả cũ.
+   */
   public Cart setQuantity(String sku, int quantity, long revision, String key) {
     return tx.write(
         () -> {
@@ -90,6 +123,9 @@ public final class CartService {
         });
   }
 
+  /**
+   * Xóa SKU sau khi kiểm tra revision và khóa chống xử lý trùng; lưu giỏ qua tài khoản chủ sở hữu.
+   */
   public Cart removeFromCart(String sku, long revision, String key) {
     return tx.write(
         () -> {
@@ -111,10 +147,16 @@ public final class CartService {
         });
   }
 
+  /**
+   * Báo xung đột nếu client gửi phiên bản giỏ không còn hiện hành.
+   */
   private void checkRevision(Cart cart, long expected) {
     if (cart.getRevision() != expected) throw new ConflictException("CART_REVISION_MISMATCH");
   }
 
+  /**
+   * Tìm SKU trong toàn bộ biến thể sản phẩm hoặc báo không tìm thấy.
+   */
   private ProductVariant variant(String id) {
     return products.findAll().stream()
         .flatMap(p -> p.getVariants().stream())

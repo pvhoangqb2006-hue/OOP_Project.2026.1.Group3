@@ -6,6 +6,18 @@ import group3.presentation.contract.common.MoneyResponse;
 import java.time.Instant;
 import java.util.List;
 
+/**
+ * Dữ liệu giỏ hàng trả qua API, kèm revision và báo giá nếu có. Client dùng quoteToken và hạn báo giá khi đặt
+ * hàng.
+ *
+ * @param cartId ID giỏ hàng.
+ * @param revision Phiên bản giỏ dưới dạng chuỗi.
+ * @param lines Các dòng hàng.
+ * @param total Tổng số tiền.
+ * @param currency Mã tiền tệ.
+ * @param quoteToken ID báo giá, có thể null khi không phát hành báo giá.
+ * @param quoteExpiresAt Thời điểm báo giá hết hạn, có thể null khi không có báo giá.
+ */
 public record CartResponse(
     String cartId,
     String revision,
@@ -14,6 +26,9 @@ public record CartResponse(
     String currency,
     String quoteToken,
     Instant quoteExpiresAt) {
+  /**
+   * Ánh xạ các dòng theo giá hiện tại và tồn kho; gắn token/hạn báo giá nếu có.
+   */
   public static CartResponse of(Cart cart, PriceQuote quote) {
     return new CartResponse(
         cart.getId(),

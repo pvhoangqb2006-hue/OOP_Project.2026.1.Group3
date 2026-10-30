@@ -7,6 +7,18 @@ import group3.presentation.contract.common.MoneyResponse;
 import java.time.Instant;
 import java.util.List;
 
+/**
+ * Dữ liệu đơn hàng trả qua API, gồm các dòng hàng, tổng tiền, trạng thái đơn/thanh toán, chế độ chạy và thời
+ * điểm tạo.
+ *
+ * @param orderId ID đơn hàng.
+ * @param status Trạng thái hiện tại.
+ * @param mode Chế độ xử lý đơn, hiện là DEMO.
+ * @param lines Các dòng hàng.
+ * @param total Tổng số tiền.
+ * @param paymentStatus Trạng thái thanh toán.
+ * @param createdAt Thời điểm tạo.
+ */
 public record OrderResponse(
     String orderId,
     OrderStatus status,
@@ -15,6 +27,9 @@ public record OrderResponse(
     MoneyResponse total,
     PaymentStatus paymentStatus,
     Instant createdAt) {
+  /**
+   * Ánh xạ đơn và các dòng theo tên/giá đã chốt, kèm trạng thái thanh toán.
+   */
   public static OrderResponse of(Order o) {
     return new OrderResponse(
         o.getId(),

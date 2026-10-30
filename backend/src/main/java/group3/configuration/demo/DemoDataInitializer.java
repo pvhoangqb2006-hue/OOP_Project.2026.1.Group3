@@ -18,21 +18,30 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
-/** Explicit opt-in fixtures. Credentials come from the environment; no automatic manager login. */
+/**
+ * Tạo dữ liệu mẫu khi bật profile demo và fashion.demo.seed=true. Thông tin đăng nhập quản lý lấy từ môi
+ * trường; khởi tạo không tự đăng nhập.
+ */
 @Component
-
 @Profile("demo")
-
 @ConditionalOnProperty(name = "fashion.demo.seed", havingValue = "true")
-
 public final class DemoDataInitializer implements ApplicationRunner {
+  // Ranh giới giao dịch đọc/ghi cho các thao tác dữ liệu.
   private final UnitOfWork tx;
+  // Repository lưu tài khoản.
   private final Repository<User> users;
+  // Repository lưu sản phẩm cùng các biến thể.
   private final Repository<Product> products;
+  // Repository lưu danh mục.
   private final Repository<Category> categories;
+  // Bộ băm mật khẩu cho dữ liệu mẫu.
   private final CredentialHasher hasher;
+  // Nguồn cấu hình, gồm thông tin tài khoản quản lý mẫu.
   private final Environment environment;
 
+  /**
+   * Nhận và lưu các thành phần phụ thuộc qua constructor để sử dụng trong các phương thức của lớp.
+   */
   public DemoDataInitializer(
       UnitOfWork tx,
       Repository<User> users,
@@ -47,6 +56,11 @@ public final class DemoDataInitializer implements ApplicationRunner {
     this.hasher = hasher;
     this.environment = environment;
   }
+
+  /**
+   * Đọc thông tin quản lý từ môi trường, băm mật khẩu rồi tạo quản lý, danh mục và sản phẩm mẫu đã duyệt
+   * trong một giao dịch.
+   */  @Override
 
   public void run(ApplicationArguments arguments) {
     String email = environment.getRequiredProperty("fashion.demo.admin-email");

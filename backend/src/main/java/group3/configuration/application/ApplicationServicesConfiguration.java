@@ -32,38 +32,59 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 
-/** Demo-profile application use-case wiring. */
+/**
+ * Cấu hình các bean dịch vụ ứng dụng cho profile demo; Spring truyền repository, giao dịch và adapter vào
+ * constructor tương ứng.
+ */
 @Configuration
 @Profile("demo")
 public class ApplicationServicesConfiguration {
+  /**
+   * Đăng ký đồng hồ UTC dùng chung.
+   */
   @Bean
   Clock clock() {
     return Clock.systemUTC();
   }
 
+  /**
+   * Đăng ký bean AccessPolicy cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   AccessPolicy accessPolicy(CurrentIdentity identity, Repository<User> users) {
     return new AccessPolicy(identity, users);
   }
 
+  /**
+   * Đăng ký bean IdempotencyService cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   IdempotencyService idempotency(
       Repository<OperationReceipt> receipts, UnitOfWork tx, Clock clock) {
     return new IdempotencyService(receipts, tx, clock);
   }
 
+  /**
+   * Đăng ký bean AccountService cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   AccountService accountService(
       Repository<User> users, UnitOfWork tx, AccessPolicy access, CredentialHasher passwords) {
     return new AccountService(users, tx, access, passwords);
   }
 
+  /**
+   * Đăng ký bean UserService cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   UserService userService(
       Repository<User> users, UnitOfWork tx, AccessPolicy access, CredentialHasher passwords) {
     return new UserService(users, tx, access, passwords);
   }
 
+  /**
+   * Đăng ký bean CatalogService cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   CatalogService catalogService(
       Repository<Product> products,
@@ -74,6 +95,9 @@ public class ApplicationServicesConfiguration {
     return new CatalogService(products, categories, orders, tx, access);
   }
 
+  /**
+   * Đăng ký bean CartService cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   CartService cartService(
       Repository<User> users,
@@ -86,6 +110,9 @@ public class ApplicationServicesConfiguration {
     return new CartService(users, products, quotes, tx, access, idempotency, clock);
   }
 
+  /**
+   * Đăng ký bean ProductManagementService cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   ProductManagementService productManagementService(
       Repository<Product> products,
@@ -96,6 +123,9 @@ public class ApplicationServicesConfiguration {
     return new ProductManagementService(products, categories, changes, tx, access);
   }
 
+  /**
+   * Đăng ký bean InventoryService cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   InventoryService inventoryService(
       Repository<Product> products,
@@ -105,6 +135,9 @@ public class ApplicationServicesConfiguration {
     return new InventoryService(products, changes, tx, access);
   }
 
+  /**
+   * Đăng ký bean ApprovalService cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   ApprovalService approvalService(
       Repository<ChangeRequest> changes,
@@ -114,6 +147,9 @@ public class ApplicationServicesConfiguration {
     return new ApprovalService(changes, products, tx, access);
   }
 
+  /**
+   * Đăng ký bean OrderService cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   OrderService orderService(
       Repository<Order> orders,
@@ -129,6 +165,9 @@ public class ApplicationServicesConfiguration {
         orders, vouchers, quotes, tx, access, idempotency, gateway, shipping, clock);
   }
 
+  /**
+   * Đăng ký bean RefundService cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   RefundService refundService(
       Repository<RefundRequest> refunds,
@@ -139,6 +178,9 @@ public class ApplicationServicesConfiguration {
     return new RefundService(refunds, orders, gateway, tx, access);
   }
 
+  /**
+   * Đăng ký bean ReportService cùng các thành phần phụ thuộc cho profile demo.
+   */
   @Bean
   ReportService reportService(
       Repository<Order> orders, Repository<Product> products, UnitOfWork tx, AccessPolicy access) {
