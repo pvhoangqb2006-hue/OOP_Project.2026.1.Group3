@@ -13,15 +13,27 @@ import group3.shared.exception.BusinessRuleException;
 import group3.shared.exception.ConflictException;
 import group3.shared.money.Money;
 import group3.shared.validation.Guard;
-import java.util.*;
+import java.util.List;
 
+/**
+ * Dịch vụ nhân viên quản lý danh mục, ảnh và lập yêu cầu thay đổi sản phẩm/giá. Các yêu cầu chỉ được áp dụng
+ * qua quy trình phê duyệt.
+ */
 public final class ProductManagementService {
+  // Repository lưu sản phẩm cùng các biến thể.
   private final Repository<Product> products;
+  // Repository lưu danh mục.
   private final Repository<Category> categories;
+  // Repository lưu yêu cầu thay đổi cần phê duyệt.
   private final Repository<ChangeRequest> requests;
+  // Ranh giới giao dịch đọc/ghi cho các thao tác dữ liệu.
   private final UnitOfWork tx;
+  // Chính sách xác thực và kiểm tra quyền người thao tác.
   private final AccessPolicy access;
 
+  /**
+   * Nhận và lưu các thành phần phụ thuộc qua constructor để sử dụng trong các phương thức của lớp.
+   */
   public ProductManagementService(
       Repository<Product> products,
       Repository<Category> categories,
@@ -35,6 +47,9 @@ public final class ProductManagementService {
     this.access = access;
   }
 
+  /**
+   * Tạo sản phẩm chờ duyệt với mọi tổ hợp kích cỡ/màu rồi lưu cùng yêu cầu thêm mới.
+   */
   public ProductChangeRequest addProduct(
       String name,
       String description,
@@ -60,6 +75,9 @@ public final class ProductManagementService {
         });
   }
 
+  /**
+   * Lập yêu cầu sửa thông tin sản phẩm để quản lý duyệt.
+   */
   public ProductChangeRequest updateProduct(
       String id, String name, String description, String brand, String categoryId) {
     return tx.write(
@@ -77,6 +95,9 @@ public final class ProductManagementService {
         });
   }
 
+  /**
+   * Lập yêu cầu gỡ sản phẩm để quản lý duyệt.
+   */
   public ProductChangeRequest removeProduct(String id) {
     return tx.write(
         () -> {
@@ -87,6 +108,9 @@ public final class ProductManagementService {
         });
   }
 
+  /**
+   * Lập yêu cầu đổi giá, lưu giá cũ và revision để kiểm tra khi duyệt.
+   */
   public PriceChangeRequest managePrice(String id, Money price) {
     return tx.write(
         () -> {
@@ -97,6 +121,9 @@ public final class ProductManagementService {
         });
   }
 
+  /**
+   * Cho nhân viên thêm ảnh hợp lệ vào sản phẩm và lưu thay đổi.
+   */
   public void addProductImage(String id, String url) {
     tx.run(
         () -> {
@@ -107,6 +134,9 @@ public final class ProductManagementService {
         });
   }
 
+  /**
+   * Cho nhân viên xóa ảnh sản phẩm và lưu thay đổi.
+   */
   public void removeProductImage(String id, String url) {
     tx.run(
         () -> {
@@ -117,6 +147,9 @@ public final class ProductManagementService {
         });
   }
 
+  /**
+   * Tạo danh mục nếu tên chưa trùng, yêu cầu quyền nhân viên.
+   */
   public Category addCategory(String name) {
     return tx.write(
         () -> {
@@ -128,6 +161,9 @@ public final class ProductManagementService {
         });
   }
 
+  /**
+   * Đổi tên danh mục sau khi loại chính danh mục đó khỏi kiểm tra trùng tên.
+   */
   public void renameCategory(String id, String name) {
     tx.run(
         () -> {
@@ -139,6 +175,9 @@ public final class ProductManagementService {
         });
   }
 
+  /**
+   * Chỉ xóa danh mục chưa được bất kỳ sản phẩm nào sử dụng.
+   */
   public void deleteCategory(String id) {
     tx.run(
         () -> {
@@ -150,6 +189,9 @@ public final class ProductManagementService {
         });
   }
 
+  /**
+   * Kiểm tra tên không rỗng và không trùng không phân biệt hoa/thường, có thể bỏ qua một ID.
+   */
   private void uniqueName(String name, String excludedId) {
     String normalized = Guard.notBlank(name, "Category");
     if (categories.findAll().stream()

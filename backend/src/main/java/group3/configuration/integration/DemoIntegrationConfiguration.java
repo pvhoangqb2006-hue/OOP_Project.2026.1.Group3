@@ -7,15 +7,23 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 
-/** Demo-profile payment and shipping adapters. */
+/**
+ * Đăng ký adapter thanh toán và giao hàng mô phỏng khi chạy profile demo.
+ */
 @Configuration
 @Profile("demo")
 public class DemoIntegrationConfiguration {
+  /**
+   * Đăng ký cổng thanh toán mô phỏng.
+   */
   @Bean
   SimulatedPaymentGateway paymentGateway() {
     return new SimulatedPaymentGateway();
   }
 
+  /**
+   * Đăng ký nhà vận chuyển mô phỏng.
+   */
   @Bean
   ShippingProvider shippingProvider() {
     return new SimulatedShippingProvider();

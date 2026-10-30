@@ -22,20 +22,37 @@ import group3.shared.exception.NotFoundException;
 import group3.shared.exception.PaymentDeclinedException;
 import group3.shared.money.Money;
 import group3.shared.validation.Guard;
-import java.time.*;
-import java.util.*;
+import java.time.Clock;
+import java.util.Comparator;
+import java.util.List;
 
+/**
+ * Điều phối đặt hàng, thanh toán, hủy và giao hàng. Ghi trạng thái trong giao dịch, gọi nhà cung cấp bên
+ * ngoài rồi ghi nhận kết quả để kiểm soát thao tác đồng thời.
+ */
 public final class OrderService {
+  // Repository lưu đơn hàng.
   private final Repository<Order> orders;
+  // Repository lưu mã giảm giá.
   private final Repository<Voucher> vouchers;
+  // Repository lưu báo giá giỏ hàng.
   private final Repository<PriceQuote> quotes;
+  // Ranh giới giao dịch đọc/ghi cho các thao tác dữ liệu.
   private final UnitOfWork tx;
+  // Chính sách xác thực và kiểm tra quyền người thao tác.
   private final AccessPolicy access;
+  // Dịch vụ chống thực thi yêu cầu trùng.
   private final IdempotencyService idempotency;
+  // Cổng thu tiền và hoàn tiền.
   private final PaymentGateway gateway;
+  // Nhà cung cấp tạo vận đơn.
   private final ShippingProvider shipping;
+  // Nguồn thời gian được truyền vào để kiểm soát hạn và hỗ trợ kiểm thử.
   private final Clock clock;
 
+  /**
+   * Nhận và lưu các thành phần phụ thuộc qua constructor để sử dụng trong các phương thức của lớp.
+   */
   public OrderService(
       Repository<Order> orders,
       Repository<Voucher> vouchers,
@@ -57,6 +74,9 @@ public final class OrderService {
     this.clock = clock;
   }
 
+  /**
+   * Xác minh báo giá và chống tạo đơn trùng; COD giữ hàng/xác nhận ngay, trả trước đi qua processPayment().
+   */
   public Order placeOrder(
       String quoteToken,
       long revision,
@@ -64,6 +84,10 @@ public final class OrderService {
       PaymentMethod method,
       String voucherCode,
       String key) {
+    Guard.notBlank(quoteToken, "Quote token");
+    Guard.notNull(address, "Address");
+    Guard.notNull(method, "Payment method");
+    if (revision < 0) throw new group3.shared.exception.ValidationException("INVALID_REVISION");
     String fingerprint =
         Fingerprint.of(
             quoteToken,
@@ -106,6 +130,7 @@ public final class OrderService {
                     return order;
                   });
             });
+    // Yêu cầu trùng nhận kết quả đã lưu; thanh toán còn dang dở trả xung đột để tránh thu lặp.
     if (result.replay()) {
       if (method.isOnline()
           && (result.value().getPayment().getStatus() == PaymentStatus.UNPAID
@@ -125,8 +150,20 @@ public final class OrderService {
     return result.value();
   }
 
+  /**
+   * Dữ liệu đã chốt để gọi cổng thanh toán ngoài giao dịch lưu trữ.
+   *
+   * @param orderId ID đơn hàng.
+   * @param amount Số tiền thập phân chính xác.
+   * @param method Phương thức thanh toán.
+   * @param key Khóa chống thu tiền trùng.
+   */
   private record PaymentCommand(String orderId, Money amount, PaymentMethod method, String key) {}
 
+  /**
+   * Ghi trạng thái đang trả và giữ hàng, thu tiền ngoài giao dịch, sau đó xác nhận hoặc giải phóng hàng khi
+   * bị từ chối chắc chắn.
+   */
   public boolean processPayment(String id) {
     PaymentCommand command =
         tx.write(
@@ -146,6 +183,7 @@ public final class OrderService {
     if (command == null) return true;
     String transactionId;
     try {
+      // Gọi nhà cung cấp sau khi giao dịch giữ hàng đã commit để không giữ khóa trong lúc chờ mạng.
       transactionId = gateway.charge(command.amount(), command.method(), command.key());
     } catch (PaymentDeclinedException decline) {
       tx.run(
@@ -156,7 +194,8 @@ public final class OrderService {
           });
       return false;
     }
-    // Unknown outcomes remain PROCESSING; never release stock or charge with a new key blindly.
+    // Kết quả chưa xác định giữ PROCESSING; không tự trả hàng hay thu lại với khóa mới.
+    // Chỉ khi có mã giao dịch thành công mới xác nhận đơn trong giao dịch tiếp theo.
     tx.run(
         () -> {
           Order order = orders.getById(id);
@@ -167,6 +206,9 @@ public final class OrderService {
     return true;
   }
 
+  /**
+   * Lấy các đơn của khách hàng hiện tại theo thứ tự mới nhất.
+   */
   public List<Order> viewOrders() {
     return tx.read(
         () -> {
@@ -178,10 +220,16 @@ public final class OrderService {
         });
   }
 
+  /**
+   * Lấy chi tiết sau khi kiểm tra chủ sở hữu đơn.
+   */
   public Order viewOrderDetails(String id) {
     return tx.read(() -> own(id));
   }
 
+  /**
+   * Cho nhân viên xem mọi đơn theo thứ tự mới nhất.
+   */
   public List<Order> viewAllOrders() {
     return tx.read(
         () -> {
@@ -190,7 +238,16 @@ public final class OrderService {
         });
   }
 
+  /**
+   * Hủy đơn thuộc khách hàng hiện tại; hoàn khoản đã trả trước khi chốt hủy và trả hàng về kho.
+   */
   public void cancelOrder(String id) {
+    /**
+     * Mã giao dịch và số tiền cần hoàn trước khi hủy đơn.
+     *
+     * @param transaction Mã giao dịch gốc cần hoàn.
+     * @param amount Số tiền thập phân chính xác.
+     */
     record Reversal(String transaction, Money amount) {}
     Reversal reversal =
         tx.write(
@@ -209,6 +266,7 @@ public final class OrderService {
             });
     if (reversal == null) return;
     try {
+      // Khóa gắn với ID đơn giúp nhà cung cấp nhận diện các lần hoàn tiền hủy bị gửi lại.
       gateway.refund(reversal.transaction(), reversal.amount(), "cancel:" + id);
     } catch (PaymentDeclinedException e) {
       tx.run(
@@ -228,6 +286,9 @@ public final class OrderService {
         });
   }
 
+  /**
+   * Cho nhân viên xác nhận đã giao; các thay đổi khác phải dùng hành động chuyên biệt.
+   */
   public void updateOrderStatus(String id, OrderStatus status) {
     tx.run(
         () -> {
@@ -241,6 +302,9 @@ public final class OrderService {
         });
   }
 
+  /**
+   * Đánh dấu đang tạo vận đơn, gọi nhà vận chuyển ngoài giao dịch rồi gắn vận đơn; bỏ cờ nếu tạo thất bại.
+   */
   public Shipment createShipment(String id) {
     Order snapshot =
         tx.write(
@@ -267,6 +331,9 @@ public final class OrderService {
     return shipment;
   }
 
+  /**
+   * Lấy đơn của khách hàng hiện tại; trả lỗi không tìm thấy nếu đơn thuộc người khác.
+   */
   private Order own(String id) {
     Customer customer = access.customer();
     Order order = orders.getById(id);
@@ -274,6 +341,9 @@ public final class OrderService {
     return order;
   }
 
+  /**
+   * Tìm mã voucher không phân biệt hoa/thường sau khi kiểm tra không rỗng.
+   */
   private Voucher findVoucher(String code) {
     return vouchers.findAll().stream()
         .filter(v -> v.getCode().equalsIgnoreCase(Guard.notBlank(code, "Voucher")))
@@ -281,6 +351,9 @@ public final class OrderService {
         .orElseThrow(() -> new NotFoundException("VOUCHER_NOT_FOUND"));
   }
 
+  /**
+   * Sắp đơn mới nhất trước, dùng ID để ổn định thứ tự nếu trùng thời điểm.
+   */
   private static Comparator<Order> newestFirst() {
     return Comparator.comparing(Order::getCreatedAt).reversed().thenComparing(Order::getId);
   }

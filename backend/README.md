@@ -1,6 +1,6 @@
 # Backend
 
-Backend Spring Boot trong một module Maven, package gốc `group3`. Source được tổ chức theo trách nhiệm OOP và chia tiếp theo nghiệp vụ; xem [bản đồ package và quy tắc đặt class](backend-design/10-package-structure.md).
+Backend Spring Boot trong một module Maven, package gốc `group3`. 
 
 ## Cấu trúc
 
@@ -18,7 +18,14 @@ backend/
 │   ├── infrastructure/      # persistence/memory, security, payment, shipping
 │   └── shared/              # money, validation, exception, text, crypto
 ├── src/main/resources/application.properties
-├── src/test/java/group3/    # Regression và HTTP integration tests
+├── src/test/java/group3/
+│   ├── application/        # account, approval, cart, catalog, inventory, order...
+│   ├── domain/             # promotion
+│   ├── infrastructure/     # persistence/memory
+│   ├── presentation/       # http theo nghiệp vụ và console
+│   ├── shared/             # money
+│   ├── integration/        # Spring context, checkout HTTP và luồng console tổng thể
+│   └── support/            # fixture và HTTP test support dùng chung
 ├── pom.xml
 ├── mvnw
 └── mvnw.cmd
@@ -26,11 +33,19 @@ backend/
 
 Java 25, Spring Boot 4.1.1 và Spring Security do Spring Boot quản lý. Các class domain không phụ thuộc Spring/JPA/HTTP; service dùng constructor injection và port để truy cập adapter.
 
+Thư mục test bám theo các tầng của `main`. Các kịch bản xuyên nhiều phần nằm trong `integration`,
+còn dữ liệu và tiện ích kiểm thử dùng chung nằm trong `support`. Mỗi tính năng vẫn có file test riêng;
+xem [bản đồ test và cách chạy từng nhóm](TESTING.md#cấu-trúc-thư-mục-test).
+
 Quy tắc tra cứu nhanh: đối tượng nghiệp vụ ở `domain/<nghiệp_vụ>`, service điều phối ở `application/<nghiệp_vụ>`, controller ở `presentation/http`, request/response ở `presentation/contract`. Các DTO là từng record riêng với hậu tố `Request`/`Response`; không còn file `ApiViews` gom toàn bộ DTO. `Repository` và `UnitOfWork` nằm ở `application/port/persistence`; adapter RAM nằm ở `infrastructure/persistence/memory`.
 
-Đợt tổ chức lại ngày 29/10/2026 đã kiểm tra bằng `./mvnw clean verify`: 22 test pass (18 regression, 3 HTTP, 1 Spring context), executable JAR được đóng gói thành công. `FashionStoreApplication` là entry point thay cho entry point bị thiếu ở snapshot review 27/10. URL API và tên trường JSON được giữ nguyên.
+Kiểm tra ngày 30/10/2026 bằng `./mvnw test`: **64 test trong 39 lớp kiểm thử đều pass**, không có cảnh báo biên dịch Java với `-Xlint:all`. Executable JAR cũng đã được kiểm tra đóng gói bằng `clean verify`. Các bài test được tách theo tính năng, có thêm kiểm thử UTF-8, menu console và luồng phối hợp ba vai trò. `FashionStoreApplication` vẫn là entry point của ứng dụng web; `BackendConsole` là main riêng để thử bằng bàn phím.
 
 ## Chạy và kiểm tra
+
+Để chạy **main console với menu khách hàng/nhân viên/quản lý**, xem [hướng dẫn và danh sách test từng tính năng](TESTING.md).
+Chạy `./run-console.ps1` trong PowerShell hoặc mở `presentation/console/BackendConsole.java` rồi chọn Run Java.
+Chương trình console có dữ liệu mẫu riêng và gọi các service nghiệp vụ của backend.
 
 Từ thư mục `backend/`, cài Java 25 và cấu hình `JAVA_HOME`:
 

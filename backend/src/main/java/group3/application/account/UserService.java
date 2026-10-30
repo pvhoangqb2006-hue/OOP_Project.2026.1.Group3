@@ -15,14 +15,25 @@ import group3.shared.exception.ConflictException;
 import group3.shared.exception.NotFoundException;
 import group3.shared.text.TextUtil;
 import group3.shared.validation.Guard;
-import java.util.*;
+import java.util.List;
 
+/**
+ * Dịch vụ tra cứu tài khoản và quản trị nhân viên. Các thao tác thay đổi tài khoản yêu cầu quản lý và ngăn
+ * quản lý sửa trạng thái của chính mình.
+ */
 public final class UserService {
+  // Repository lưu tài khoản.
   private final Repository<User> users;
+  // Ranh giới giao dịch đọc/ghi cho các thao tác dữ liệu.
   private final UnitOfWork tx;
+  // Chính sách xác thực và kiểm tra quyền người thao tác.
   private final AccessPolicy access;
+  // Bộ băm và đối chiếu mật khẩu.
   private final CredentialHasher passwords;
 
+  /**
+   * Nhận và lưu các thành phần phụ thuộc qua constructor để sử dụng trong các phương thức của lớp.
+   */
   public UserService(
       Repository<User> users, UnitOfWork tx, AccessPolicy access, CredentialHasher passwords) {
     this.users = users;
@@ -31,6 +42,9 @@ public final class UserService {
     this.passwords = passwords;
   }
 
+  /**
+   * Cho nhân viên tìm tài khoản theo tên, email hoặc điện thoại, không phân biệt dấu.
+   */
   public List<User> searchUsers(String keyword) {
     return tx.read(
         () -> {
@@ -45,6 +59,9 @@ public final class UserService {
         });
   }
 
+  /**
+   * Cho nhân viên lọc tài khoản theo vai trò và trạng thái; null bỏ qua tiêu chí.
+   */
   public List<User> filterUsers(Role role, AccountStatus status) {
     return tx.read(
         () -> {
@@ -56,6 +73,9 @@ public final class UserService {
         });
   }
 
+  /**
+   * Cho quản lý khóa tài khoản khác trong giao dịch.
+   */
   public void lockUser(String id) {
     tx.run(
         () -> {
@@ -65,6 +85,9 @@ public final class UserService {
         });
   }
 
+  /**
+   * Cho quản lý mở khóa tài khoản khác nếu chưa bị xóa.
+   */
   public void unlockUser(String id) {
     tx.run(
         () -> {
@@ -74,6 +97,9 @@ public final class UserService {
         });
   }
 
+  /**
+   * Cho quản lý đánh dấu xóa khách hàng; tài khoản nhân viên phải dùng luồng quản lý nhân sự.
+   */
   public void deleteUser(String id) {
     tx.run(
         () -> {
@@ -84,6 +110,9 @@ public final class UserService {
         });
   }
 
+  /**
+   * Cho quản lý xem các tài khoản thuộc kiểu Staff, bao gồm Manager.
+   */
   public List<Staff> viewStaff() {
     return tx.read(
         () -> {
@@ -95,6 +124,9 @@ public final class UserService {
         });
   }
 
+  /**
+   * Cho quản lý tạo nhân viên với email duy nhất và mật khẩu đã băm.
+   */
   public Staff addStaff(String email, String password, String name, String phone, String position) {
     return tx.write(
         () -> {
@@ -110,6 +142,9 @@ public final class UserService {
         });
   }
 
+  /**
+   * Cho quản lý sửa hồ sơ và chức vụ của nhân viên đang hoạt động.
+   */
   public void updateStaff(String id, String name, String phone, String position) {
     tx.run(
         () -> {
@@ -124,6 +159,9 @@ public final class UserService {
         });
   }
 
+  /**
+   * Cho quản lý đánh dấu xóa một tài khoản nhân viên khác.
+   */
   public void removeStaff(String id) {
     tx.run(
         () -> {
@@ -134,6 +172,9 @@ public final class UserService {
         });
   }
 
+  /**
+   * Lấy tài khoản đích sau khi kiểm tra quyền quản lý và chặn tự thay đổi trạng thái.
+   */
   private User other(String id) {
     Manager actor = access.manager();
     User target = users.getById(id);

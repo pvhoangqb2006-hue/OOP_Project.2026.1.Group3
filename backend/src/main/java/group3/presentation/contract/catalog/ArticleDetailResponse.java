@@ -4,6 +4,18 @@ import group3.domain.catalog.Product;
 import group3.presentation.contract.common.MoneyResponse;
 import java.util.List;
 
+/**
+ * Dữ liệu chi tiết sản phẩm, gồm mô tả, ảnh chính, giá, khả năng mua và danh sách các SKU.
+ *
+ * @param articleId ID sản phẩm.
+ * @param title Tên sản phẩm.
+ * @param description Mô tả sản phẩm.
+ * @param imageUrl URL ảnh chính, có thể null nếu chưa có ảnh.
+ * @param price Giá bán.
+ * @param availability Trạng thái còn hàng để hiển thị.
+ * @param purchasable Có thể mua theo trạng thái và tồn kho hiện tại hay không.
+ * @param skus Các biến thể bán hàng.
+ */
 public record ArticleDetailResponse(
     String articleId,
     String title,
@@ -13,6 +25,9 @@ public record ArticleDetailResponse(
     String availability,
     boolean purchasable,
     List<SkuResponse> skus) {
+  /**
+   * Ánh xạ sản phẩm và từng SKU, suy ra còn hàng và khả năng mua từ trạng thái/tồn kho.
+   */
   public static ArticleDetailResponse of(Product p) {
     return new ArticleDetailResponse(
         p.getId(),
