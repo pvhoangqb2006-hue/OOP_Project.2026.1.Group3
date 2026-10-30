@@ -3,7 +3,6 @@
     "java.debug.settings.onBuildFailureProceed": false,
     "files.encoding": "utf8",
     "java.configuration.updateBuildConfiguration": "automatic",
-    "java.project.sourcePaths": [],
     "java.debug.settings.console": "integratedTerminal",
     "java.debug.settings.vmArgs": "-Dfile.encoding=UTF-8 -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8",
     "terminal.integrated.profiles.windows": {
