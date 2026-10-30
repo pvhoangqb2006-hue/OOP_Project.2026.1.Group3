@@ -24,8 +24,7 @@ chọn **PowerShell (UTF-8)** rồi chạy lại. Workspace đã cấu hình UTF
 terminal đang mở trước lúc đổi cấu hình cần được tạo lại. Cấu hình này áp dụng cả nút Run Java và F5.
 Khi VS Code báo cấu hình Maven cũ, dùng **Java: Reload Projects**, chọn `backend` và xác nhận.
 Không bật chạy tiếp khi build lỗi, vì có thể chạy nhầm các file class chưa được biên dịch đúng.
-`java.project.sourcePaths` rỗng ở workspace gốc loại liên kết cũ đến `src/main/java` không còn tồn tại;
-source của module `backend` vẫn được đọc từ `backend/pom.xml`.
+Source của module `backend` vẫn được đọc từ `backend/pom.xml`.
 
 Chương trình bắt đầu bằng lựa chọn tư cách, rồi yêu cầu **email và mật khẩu**.
 Chọn tư cách quản lý không tự cấp quyền: tài khoản phải đúng vai trò và còn hoạt động.
