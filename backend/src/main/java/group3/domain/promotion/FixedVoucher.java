@@ -33,6 +33,13 @@ public class FixedVoucher extends Voucher {
   }
 
   /**
+   * Trả số tiền giảm cố định.
+   */
+  public Money getAmount() {
+    return amount;
+  }
+
+  /**
    * Tạo mô tả số tiền giảm cố định.
    */
   @Override

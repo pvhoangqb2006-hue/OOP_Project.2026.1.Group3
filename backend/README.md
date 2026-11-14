@@ -2,30 +2,36 @@
 
 Backend Spring Boot trong một module Maven, package gốc `group3`. 
 
+Xem [bảng tiến độ backend](STATUS.md) để theo dõi các mục đã chạy được và phần còn thiếu.
+
 ## Cấu trúc
 
 ```text
 backend/
 ├── src/main/java/group3/
 │   ├── FashionStoreApplication.java
-│   ├── configuration/       # application, persistence, integration, security, demo
+│   ├── configuration/       # application, persistence, integration, scheduling, security, demo
 │   ├── presentation/
-│   │   ├── http/            # account, catalog, commerce, error, filter
-│   │   └── contract/        # account, catalog, cart, order, common
-│   ├── application/         # Use case: account, catalog, cart, order, inventory...
-│   │   └── port/            # persistence, security, payment, shipping
-│   ├── domain/              # account, catalog, cart, order, promotion, approval...
-│   ├── infrastructure/      # persistence/memory, security, payment, shipping
-│   └── shared/              # money, validation, exception, text, crypto
-├── src/main/resources/application.properties
+│   │   ├── http/            # controller theo nghiệp vụ, error, filter
+│   │   ├── contract/        # request/response theo nghiệp vụ
+│   │   └── console/         # main console để thử bằng bàn phím
+│   ├── application/         # Use case: account, catalog, cart, order, profile, wishlist, tracking...
+│   │   └── port/            # persistence, security, payment, shipping, recommendation
+│   ├── domain/              # account, catalog, cart, order, profile, wishlist, tracking, recommendation...
+│   ├── infrastructure/      # persistence/memory, security, payment, shipping, recommendation
+│   └── shared/              # money, validation, exception, text, crypto, json
+├── src/main/resources/
+│   ├── application.properties
+│   └── static/openapi.yaml  # hợp đồng API, phục vụ tại /openapi.yaml
 ├── src/test/java/group3/
-│   ├── application/        # account, approval, cart, catalog, inventory, order...
+│   ├── application/        # account, approval, cart, catalog, order, profile, tracking, wishlist...
 │   ├── domain/             # promotion
-│   ├── infrastructure/     # persistence/memory
-│   ├── presentation/       # http theo nghiệp vụ và console
-│   ├── shared/             # money
-│   ├── integration/        # Spring context, checkout HTTP và luồng console tổng thể
+│   ├── infrastructure/     # persistence/memory, recommendation
+│   ├── presentation/       # http theo nghiệp vụ, hợp đồng OpenAPI và console
+│   ├── shared/             # money, json
+│   ├── integration/        # Spring context, luồng HTTP và luồng console tổng thể
 │   └── support/            # fixture và HTTP test support dùng chung
+├── tools/recommendation_stub.py  # dịch vụ gợi ý Python giả lập theo hợp đồng
 ├── pom.xml
 ├── mvnw
 └── mvnw.cmd
@@ -37,9 +43,9 @@ Thư mục test bám theo các tầng của `main`. Các kịch bản xuyên nhi
 còn dữ liệu và tiện ích kiểm thử dùng chung nằm trong `support`. Mỗi tính năng vẫn có file test riêng;
 xem [bản đồ test và cách chạy từng nhóm](TESTING.md#cấu-trúc-thư-mục-test).
 
-Quy tắc tra cứu nhanh: đối tượng nghiệp vụ ở `domain/<nghiệp_vụ>`, service điều phối ở `application/<nghiệp_vụ>`, controller ở `presentation/http`, request/response ở `presentation/contract`. Các DTO là từng record riêng với hậu tố `Request`/`Response`; không còn file `ApiViews` gom toàn bộ DTO. `Repository` và `UnitOfWork` nằm ở `application/port/persistence`; adapter RAM nằm ở `infrastructure/persistence/memory`.
+Quy tắc tra cứu nhanh: đối tượng nghiệp vụ ở `domain/<nghiệp_vụ>`, service điều phối ở `application/<nghiệp_vụ>`, controller ở `presentation/http`, request/response ở `presentation/contract`. Các DTO là từng record riêng với hậu tố `Request`/`Response`. `Repository` và `UnitOfWork` nằm ở `application/port/persistence`; adapter RAM nằm ở `infrastructure/persistence/memory`.
 
-Kiểm tra ngày 30/10/2026 bằng `./mvnw test`: **64 test trong 39 lớp kiểm thử đều pass**, không có cảnh báo biên dịch Java với `-Xlint:all`. Executable JAR cũng đã được kiểm tra đóng gói bằng `clean verify`. Các bài test được tách theo tính năng, có thêm kiểm thử UTF-8, menu console và luồng phối hợp ba vai trò. `FashionStoreApplication` vẫn là entry point của ứng dụng web; `BackendConsole` là main riêng để thử bằng bàn phím.
+Bộ test bao gồm nghiệp vụ, HTTP, hợp đồng OpenAPI, console, phân quyền, rollback, chống trùng, đối soát và gọi thành phần gợi ý qua HTTP. Maven bật `-Xlint:all` khi biên dịch. `FashionStoreApplication` chạy ứng dụng web. `BackendConsole` chạy luồng console.
 
 ## Chạy và kiểm tra
 
@@ -59,7 +65,7 @@ Từ thư mục `backend/`, cài Java 25 và cấu hình `JAVA_HOME`:
 
 Linux/macOS dùng `./mvnw`. Ứng dụng mở ở `http://localhost:8080`; Maven tạo executable JAR trong `target/`.
 
-Profile mặc định là **demo**: dữ liệu chỉ ở RAM, mất khi restart; gateway thanh toán/vận chuyển là giả lập. Adapter này dùng snapshot và commit nguyên tử trong một JVM để kiểm tra nghiệp vụ. PostgreSQL, schema/migrations, model Python, event/profile/wishlist và các tiêu chí benchmark real-time vẫn thuộc phần triển khai tiếp theo. Khi chọn profile khác, cần cấu hình adapter tương ứng; không tự dùng RAM thay PostgreSQL.
+Profile mặc định là **demo**: dữ liệu chỉ ở RAM, mất khi restart; gateway thanh toán/vận chuyển là giả lập. Adapter này dùng snapshot và commit nguyên tử trong một JVM để kiểm tra nghiệp vụ. PostgreSQL và migrations vẫn thuộc phần triển khai tiếp theo. Khi chọn profile khác, cần cấu hình adapter tương ứng; không tự dùng RAM thay PostgreSQL.
 
 Không có tài khoản quản lý tự đăng nhập hoặc mật khẩu mặc định trong source. Để có catalog mẫu và manager demo, bật seed bằng biến môi trường trước khi chạy:
 
@@ -72,28 +78,30 @@ $env:FASHION_DEMO_ADMIN_PASSWORD = 'choose-a-local-demo-password'
 
 Seed chỉ bật ở profile demo và yêu cầu cả email/password. Catalog seed được ghi rõ là dữ liệu synthetic.
 
-## HTTP API đã tích hợp
+## HTTP API
 
-Base path `/api/v1`, JSON `snake_case`. Các endpoint sau đã có controller và gọi service trong module chính:
+Hợp đồng đầy đủ nằm ở [`src/main/resources/static/openapi.yaml`](src/main/resources/static/openapi.yaml) và được phục vụ tại `http://localhost:8080/openapi.yaml`; có thể mở bằng Swagger Editor hoặc extension OpenAPI của VS Code. `OpenApiContractTests` đối chiếu file này với các controller, nên thêm hoặc đổi endpoint mà quên cập nhật tài liệu thì test sẽ báo lỗi.
 
-| Method | Path | Ghi chú |
+Base path `/api/v1`, JSON `snake_case`, trường lạ bị từ chối. Lỗi trả `application/problem+json` với `code` và `request_id`.
+
+| Nhóm | Endpoint | Ghi chú |
 | --- | --- | --- |
-| POST | `/session` | Bootstrap cookie và CSRF; kiểm tra Origin khi browser gửi |
-| POST | `/auth/register` | email, password, full_name, phone; cần CSRF |
-| POST | `/auth/login` | email/password; đổi session ID và CSRF |
-| POST | `/auth/logout` | Vô hiệu phiên cũ, tạo phiên anonymous mới |
-| GET/PATCH | `/users/me` | Hồ sơ chính người đã đăng nhập |
-| GET | `/catalog/articles` | limit 1..50, cursor và category tùy chọn |
-| GET | `/catalog/articles/{article_id}` | Chi tiết cùng SKU/stock demo |
-| GET | `/cart` | ETag, revision, quote_token và thời hạn quote |
-| PUT/DELETE | `/cart/items/{sku_id}` | If-Match, Idempotency-Key; PUT nhận quantity tuyệt đối |
-| POST | `/orders` | expected_cart_revision, quote_token, address, payment_method, voucher_code tùy chọn; Idempotency-Key |
-| GET | `/orders`, `/orders/{order_id}` | Chỉ đơn của chính user; listing chưa có cursor |
-| POST | `/orders/{order_id}/cancel` | Hủy theo state machine và quyền sở hữu |
+| Phiên | `POST /session`, `POST /auth/register`, `/auth/login`, `/auth/logout` | Cookie phiên, CSRF, hồ sơ ẩn danh; login đổi session ID và gộp dữ liệu ẩn danh |
+| Hồ sơ | `GET/PATCH /users/me`, `POST /users/me/password` | Đổi mật khẩu cần mật khẩu cũ, xong thì đổi session ID |
+| Catalog | `GET /catalog/articles`, `/catalog/articles/{id}`, `/similar`, `/related`, `GET /catalog/categories` | Tìm `q`, lọc `category`, `brand`, `min_price`, `max_price`, `size`, `color`; sắp `sort`; phân trang cursor |
+| Giỏ | `GET /cart`, `PUT/DELETE /cart/items/{sku_id}` | Dùng được cho khách ẩn danh; ETag/If-Match, Idempotency-Key |
+| Đơn | `POST/GET /orders`, `GET /orders/{id}`, `POST /orders/{id}/payment`, `/cancel` | Danh sách có cursor; thanh toán lại trong thời hạn báo giá |
+| Hoàn tiền | `POST /orders/{id}/refund-requests`, `GET /refund-requests` | Khách gửi và theo dõi yêu cầu |
+| Yêu thích | `GET /favorites`, `POST/DELETE /favorites/{article_id}` | Dùng được cho khách ẩn danh |
+| Sự kiện | `POST /events`, `POST /events/batch` | IMPRESSION, CLICK, VIEW; chống trùng theo `event_id` |
+| Gợi ý | `GET /recommendations/home`, `/personalized`, `/cart` | Công khai, có `request_id` để gắn với sự kiện |
+| Quản trị | `/admin/users`, `/admin/staff`, `/admin/products`, `/admin/categories`, `/admin/inventory`, `/admin/change-requests`, `/admin/vouchers`, `/admin/orders`, `/admin/payments/reconciliation`, `/admin/refund-requests`, `/admin/reports/sales` | Service kiểm tra vai trò nhân viên/quản lý ở từng thao tác |
 
-Đây là phần API đang hoạt động; hợp đồng đầy đủ trong [04](backend-design/04-frontend-api.md) còn bao gồm các phần chưa triển khai như profile token, event và recommendation. Các service quản trị, tồn kho, báo cáo, vận chuyển và refund đã được tích hợp dưới dạng bean/use case, chưa có controller quản trị riêng.
+Thay đổi sản phẩm, giá và tồn kho từ nhân viên trả HTTP 202 kèm yêu cầu thay đổi; quản lý duyệt qua `/admin/change-requests/{id}/approve`. Đường dẫn catalog giữ nguyên như trước (`/catalog/articles`), chỉ thêm tham số.
 
-Bootstrap trả `csrf_token`; client giữ cookie qua browser hoặc cookie jar và gửi token bằng header `X-CSRF-TOKEN` cho mutation. Dùng token mới sau login/logout. `session_id` công khai trong JSON khác credential cookie. Bật `SESSION_COOKIE_SECURE=true` khi phục vụ qua HTTPS.
+Bootstrap trả `csrf_token`; client giữ cookie qua browser hoặc cookie jar và gửi token bằng header `X-CSRF-TOKEN` cho mutation. Dùng token mới sau login/logout. `session_id` công khai trong JSON khác credential cookie. Bật `SESSION_COOKIE_SECURE=true` khi phục vụ qua HTTPS; cookie hồ sơ ẩn danh dùng cùng cấu hình này.
+
+Nếu frontend dev chạy ở cổng khác trên cùng host, cấu hình `FASHION_WEB_ALLOWED_ORIGINS=http://localhost:5173` trước khi chạy backend và dùng `credentials: 'include'` ở frontend. Có thể khai báo nhiều origin cụ thể, cách nhau bằng dấu phẩy. Mặc định API dùng cùng origin. Khi frontend và backend ở hai site khác nhau, dùng proxy cùng origin để tương thích với cookie `SameSite=Lax`.
 
 Checkout mẫu:
 
@@ -111,6 +119,43 @@ Checkout mẫu:
 }
 ```
 
-Sau PUT/DELETE giỏ, gọi GET `/cart` để lấy quote hiện hành. Giá đổi hoặc quote hết hạn sẽ bị từ chối trước khi charge. Retry cùng idempotency key và payload trả receipt gốc; key dùng với payload khác bị từ chối. Request order đang xử lý trả `OPERATION_IN_PROGRESS`, không tạo payment attempt khác.
+Sau PUT/DELETE giỏ, gọi GET `/cart` để lấy quote hiện hành. Gửi nguyên giá trị header `ETag` hoặc trường `revision` qua `If-Match` khi sửa giỏ. `GET /cart` trả `Cache-Control: no-store` và dùng ETag mới khi cấp báo giá mới. Giá đổi hoặc quote hết hạn sẽ bị từ chối trước khi thu tiền. Khi một lượt thanh toán còn chờ kết quả, checkout trả `OPERATION_IN_PROGRESS` kể cả khi client đổi khóa hoặc báo giá. Sau khi thu tiền hoặc đối soát có kết quả, gửi lại cùng khóa và payload trả kết quả của lần checkout đầu tiên.
 
-Payment bị từ chối rõ ràng trả stock/voucher, giữ giỏ. Kết quả gateway không xác định giữ trạng thái PROCESSING/REFUNDING để đối soát; không tự coi là thất bại hoặc charge với key mới. Chưa có quy trình đối soát tự động hay gateway tài chính thật. Mọi order hiện mang `mode=DEMO`; không phát sự kiện purchase live.
+## Khách ẩn danh
+
+Khi chưa đăng nhập, `POST /session` tạo hồ sơ ẩn danh, trả `profile_id` và đặt cookie `profile_token` (HttpOnly, SameSite=Lax, 30 ngày). Server chỉ lưu bản băm của token. Phiên hết hạn nhưng cookie còn thì lần bootstrap sau khôi phục đúng hồ sơ cũ.
+
+Khách ẩn danh dùng được giỏ, danh sách yêu thích và gửi sự kiện; muốn lấy báo giá và đặt hàng thì phải đăng nhập. Khi đăng nhập, giỏ (cộng dồn, không vượt tồn kho và giới hạn 99), danh sách yêu thích và hồ sơ hành vi được gộp vào tài khoản, hồ sơ ẩn danh bị đánh dấu đã gộp và cookie bị xóa.
+
+## Sự kiện và gợi ý
+
+Client gửi IMPRESSION, CLICK, VIEW với `event_id` dạng UUID; gửi lại cùng nội dung trả `DUPLICATE`, cùng ID khác nội dung bị từ chối. FAVORITE, ADD_TO_CART, REMOVE_FROM_CART và PURCHASE do backend tự ghi khi nghiệp vụ thành công. Mỗi sự kiện cập nhật hồ sơ hành vi (danh mục, thương hiệu quan tâm và sản phẩm xem gần đây). Kho RAM giữ tối đa 5.000 sự kiện gần nhất.
+
+Backend gọi thành phần gợi ý qua `RecommendationProvider`. Mặc định dùng bộ luật trong backend (`rules-1.0`). Để gọi dịch vụ Python:
+
+```powershell
+python tools/recommendation_stub.py --port 8001
+$env:FASHION_RECOMMENDATION_PROVIDER = 'http'
+.\mvnw.cmd spring-boot:run
+```
+
+| Thuộc tính | Mặc định | Ý nghĩa |
+| --- | --- | --- |
+| `fashion.recommendation.provider` | `rules` | `rules` hoặc `http` |
+| `fashion.recommendation.url` | `http://localhost:8001/v1/recommendations` | Endpoint của dịch vụ |
+| `fashion.recommendation.connect-timeout-ms` / `timeout-ms` | `300` / `800` | Thời gian chờ kết nối và tổng thời gian một lần gọi |
+| `fashion.recommendation.supported-major-version` | `1` | Phiên bản chính của hợp đồng được chấp nhận |
+
+Hợp đồng v1: backend gửi `POST` JSON gồm `request_id`, `placement`, `subject_id` (đã băm), `anchor`, `cart_product_ids`, `recent_product_ids`, `preferred_category_ids`, `preferred_brands`, `bought_together`, `candidates` (tối đa 200 sản phẩm đang bán, còn hàng) và `limit`. Dịch vụ trả `version`, `items` gồm `product_id`, `score`, `reason_code`, có thể kèm `fallback`, `fallback_reason`, `processing_ms`.
+
+Backend chỉ nhận phản hồi tối đa 64 KB, kiểm tra phiên bản, kiểu và giá trị từng trường, bỏ sản phẩm không nằm trong danh sách ứng viên. Hết thời gian chờ, lỗi kết nối, phản hồi sai, khác phiên bản hoặc rỗng thì dùng bộ luật nội bộ và trả `fallback=true` cùng lý do; lỗi liên tiếp 3 lần thì tạm ngắt gọi trong 30 giây. Mỗi lần gợi ý được lưu lại để đối chiếu sự kiện (tối đa 1.000 bản ghi gần nhất). Stub Python có `--delay-ms`, `--contract-version` và `--fail` để thử các trường hợp này.
+
+## Thanh toán và đối soát
+
+Payment bị từ chối rõ ràng trả stock/voucher, giữ giỏ. Kết quả gateway không xác định giữ trạng thái PROCESSING/REFUNDING; không tự coi là thất bại hoặc charge với key mới. Bộ đối soát chạy định kỳ (`fashion.reconciliation.interval-ms`, mặc định 30 giây) cho các đơn chờ quá `fashion.reconciliation.grace-period-ms` (mặc định 2 phút): tra cứu gateway theo đúng idempotency key rồi xác nhận đơn, trả hàng hoặc hoàn tất hoàn tiền; gateway vẫn chưa trả lời rõ thì giữ nguyên để lần sau xử lý. Quản lý có thể chạy ngay bằng `POST /admin/payments/reconciliation`. Đặt `fashion.reconciliation.enabled=false` để tắt lịch chạy.
+
+Mọi order hiện mang `mode=DEMO`; gateway thanh toán và vận chuyển đều là giả lập.
+
+## Chưa làm
+
+PostgreSQL (adapter, migrations, constraints, seed/import, test database), Docker, CI/CD, health/metrics, rate limiting, cache, kiểm thử tải và E2E frontend–backend vẫn thuộc phần sau.

@@ -43,12 +43,16 @@ public final class Order extends BaseEntity {
   private final long cartRevision;
   // Hạn báo giá dùng để kiểm tra trước khi giữ hàng.
   private final Instant quoteExpiresAt;
+  // ID biên nhận tạo đơn cần hoàn tất khi lần thanh toán đầu tiên có kết quả.
+  private final String checkoutReceiptId;
   // Trạng thái hiện tại của đối tượng.
   private OrderStatus status = OrderStatus.PENDING;
   // Vận đơn sau khi tạo thành công.
   private Shipment shipment;
   // Theo dõi giữ hàng, ghi số đã bán và các thao tác hoàn/hủy hoặc giao hàng đang diễn ra.
   private boolean reserved, saleRecorded, reversalInProgress, shippingInProgress;
+  // Thời điểm bắt đầu lần thu/hoàn tiền gần nhất; bộ đối soát chỉ xử lý khi đã quá thời gian chờ.
+  private Instant pendingSince;
 
   /**
    * Chụp các dòng từ giỏ không rỗng, tính tiền hàng, giảm giá và phí giao để tạo khoản thanh toán.
@@ -59,12 +63,14 @@ public final class Order extends BaseEntity {
       PaymentMethod method,
       Voucher voucher,
       Instant now,
-      Instant quoteExpiresAt) {
+      Instant quoteExpiresAt,
+      String checkoutReceiptId) {
     this.customer = customer;
     this.shippingAddress = Guard.notNull(address, "Address");
     this.voucher = voucher;
     this.createdAt = now;
     this.quoteExpiresAt = quoteExpiresAt;
+    this.checkoutReceiptId = checkoutReceiptId;
     this.cartRevision = customer.getCart().getRevision();
     this.items =
         new ArrayList<>(customer.getCart().getItems().stream()
@@ -92,10 +98,16 @@ public final class Order extends BaseEntity {
       PaymentMethod method,
       Voucher voucher,
       Instant now,
-      Instant quoteExpiresAt) {
+      Instant quoteExpiresAt,
+      String checkoutReceiptId) {
     Guard.notNull(customer, "Customer").ensureActive();
     return new Order(
-        customer, address, Guard.notNull(method, "Method"), voucher, now, quoteExpiresAt);
+        customer, address, Guard.notNull(method, "Method"), voucher, now, quoteExpiresAt,
+        checkoutReceiptId);
+  }
+
+  public String getCheckoutReceiptId() {
+    return checkoutReceiptId;
   }
 
   /**
@@ -129,6 +141,7 @@ public final class Order extends BaseEntity {
       throw new ConflictException("INVALID_ORDER_STATE");
     payment.begin();
     reserve(now);
+    pendingSince = now;
   }
 
   /**
@@ -190,15 +203,17 @@ public final class Order extends BaseEntity {
   }
 
   /**
-   * Kiểm tra không có thao tác cạnh tranh, bắt đầu hoàn tiền và khóa luồng hoàn/hủy.
+   * Kiểm tra không có thao tác cạnh tranh, bắt đầu hoàn tiền, khóa luồng hoàn/hủy và ghi thời điểm bắt đầu.
    */
-  public void beginReversal() {
+  public void beginReversal(Instant now) {
+    Guard.notNull(now, "Thời điểm");
     if (reversalInProgress || shippingInProgress || payment.getStatus() == PaymentStatus.PROCESSING)
       throw new ConflictException("OPERATION_IN_PROGRESS");
     if (!canCancel() && status != OrderStatus.DELIVERED)
       throw new ConflictException("INVALID_ORDER_STATE");
     payment.beginRefund();
     reversalInProgress = true;
+    pendingSince = now;
   }
 
   /**
@@ -355,6 +370,30 @@ public final class Order extends BaseEntity {
    */
   public Shipment getShipment() {
     return shipment;
+  }
+
+  /**
+   * Tạo khóa chống thu trùng cho lần thanh toán hiện tại; dịch vụ đặt hàng và bộ đối soát dùng chung khóa này.
+   */
+  public String paymentKey() {
+    return "order:" + getId() + ":payment:" + payment.getAttempt();
+  }
+
+  /**
+   * Trả thời điểm bắt đầu lần thu/hoàn tiền gần nhất, null nếu chưa có.
+   */
+  public Instant getPendingSince() {
+    return pendingSince;
+  }
+
+  /**
+   * Kiểm tra đơn đang chờ kết quả thu tiền hoặc hoàn tiền từ nhà cung cấp lâu hơn mốc cho trước.
+   */
+  public boolean isAwaitingProvider(Instant cutoff) {
+    PaymentStatus current = payment.getStatus();
+    return (current == PaymentStatus.PROCESSING || current == PaymentStatus.REFUNDING)
+        && pendingSince != null
+        && !pendingSince.isAfter(cutoff);
   }
 
   /**

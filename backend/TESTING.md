@@ -80,6 +80,8 @@ Ngày báo cáo dùng UTC giống service hiện tại; màn hình ghi rõ UTC.
 .\mvnw.cmd "-Dtest=CartTests" test
 .\mvnw.cmd "-Dtest=ProductApprovalTests" test
 .\mvnw.cmd "-Dtest=ConsoleWorkflowTests" test
+.\mvnw.cmd "-Dtest=PaymentReconciliationTests" test
+.\mvnw.cmd "-Dtest=OpenApiContractTests" test
 
 # Một nhóm tính năng theo package
 .\mvnw.cmd "-Dtest=group3.application.account.*Tests" test
@@ -108,24 +110,36 @@ src/test/java/group3/
 │   ├── catalog/
 │   ├── idempotency/
 │   ├── inventory/
-│   ├── order/
+│   ├── order/                # Gồm phân trang và đối soát thanh toán
+│   ├── profile/              # Hồ sơ ẩn danh và gộp khi đăng nhập
+│   ├── promotion/
+│   ├── recommendation/       # Phương án dự phòng, ngắt mạch, lưu kết quả
 │   ├── refund/
 │   ├── report/
-│   └── security/
+│   ├── security/
+│   ├── tracking/
+│   └── wishlist/
 ├── domain/promotion/
-├── infrastructure/persistence/memory/
-├── shared/money/
+├── infrastructure/
+│   ├── persistence/memory/
+│   └── recommendation/       # Gọi thành phần gợi ý qua HTTP thật
+├── shared/
+│   ├── json/
+│   └── money/
 ├── presentation/
 │   ├── console/              # Nhập liệu, đăng nhập và menu
 │   └── http/
+│       ├── OpenApiContractTests.java
 │       ├── account/
 │       ├── catalog/
 │       ├── commerce/
-│       └── security/
+│       ├── recommendation/
+│       ├── security/
+│       └── tracking/
 ├── integration/
 │   ├── MainApplicationTests.java
 │   ├── console/              # Encoding và luồng phối hợp ba vai trò
-│   └── http/                 # Luồng HTTP từ đăng nhập đến checkout
+│   └── http/                 # Luồng HTTP checkout, giao hàng, hoàn tiền và phân trang đơn
 └── support/
     ├── fixture/BackendFixture.java
     └── http/HttpTestSupport.java
@@ -143,31 +157,59 @@ Các helper trong `support` được mở quyền truy cập đủ để dùng g
 
 | Thư mục trong `group3/` | Các file |
 | --- | --- |
-| `application/account/` | [AccountRegistrationTests](src/test/java/group3/application/account/AccountRegistrationTests.java), [AccountStatusTests](src/test/java/group3/application/account/AccountStatusTests.java), [ProfileTests](src/test/java/group3/application/account/ProfileTests.java), [StaffManagementTests](src/test/java/group3/application/account/StaffManagementTests.java) |
+| `application/account/` | [AccountRegistrationTests](src/test/java/group3/application/account/AccountRegistrationTests.java), [AccountStatusTests](src/test/java/group3/application/account/AccountStatusTests.java), [ProfileTests](src/test/java/group3/application/account/ProfileTests.java), [StaffManagementTests](src/test/java/group3/application/account/StaffManagementTests.java), [UserSearchTests](src/test/java/group3/application/account/UserSearchTests.java) |
 | `application/cart/` | [CartTests](src/test/java/group3/application/cart/CartTests.java), [CartIdempotencyTests](src/test/java/group3/application/cart/CartIdempotencyTests.java), [PriceQuoteTests](src/test/java/group3/application/cart/PriceQuoteTests.java) |
-| `application/catalog/` | [CatalogTests](src/test/java/group3/application/catalog/CatalogTests.java), [CategoryTests](src/test/java/group3/application/catalog/CategoryTests.java), [ProductImageTests](src/test/java/group3/application/catalog/ProductImageTests.java), [RecommendationTests](src/test/java/group3/application/catalog/RecommendationTests.java) |
+| `application/catalog/` | [CatalogTests](src/test/java/group3/application/catalog/CatalogTests.java), [CatalogQueryTests](src/test/java/group3/application/catalog/CatalogQueryTests.java), [CategoryTests](src/test/java/group3/application/catalog/CategoryTests.java), [ProductImageTests](src/test/java/group3/application/catalog/ProductImageTests.java), [RecommendationTests](src/test/java/group3/application/catalog/RecommendationTests.java) |
 | `application/approval/` | [ProductApprovalTests](src/test/java/group3/application/approval/ProductApprovalTests.java) |
 | `application/idempotency/` | [IdempotencyExpiryTests](src/test/java/group3/application/idempotency/IdempotencyExpiryTests.java) |
 | `application/inventory/` | [InventoryApprovalTests](src/test/java/group3/application/inventory/InventoryApprovalTests.java) |
-| `application/order/` | [OrderCheckoutTests](src/test/java/group3/application/order/OrderCheckoutTests.java), [OrderCancellationTests](src/test/java/group3/application/order/OrderCancellationTests.java), [CheckoutIdempotencyTests](src/test/java/group3/application/order/CheckoutIdempotencyTests.java), [PaymentTests](src/test/java/group3/application/order/PaymentTests.java), [ConcurrentPaymentTests](src/test/java/group3/application/order/ConcurrentPaymentTests.java), [UnknownPaymentOutcomeTests](src/test/java/group3/application/order/UnknownPaymentOutcomeTests.java), [ShippingTests](src/test/java/group3/application/order/ShippingTests.java) |
+| `application/order/` | [OrderCheckoutTests](src/test/java/group3/application/order/OrderCheckoutTests.java), [OrderCancellationTests](src/test/java/group3/application/order/OrderCancellationTests.java), [CheckoutIdempotencyTests](src/test/java/group3/application/order/CheckoutIdempotencyTests.java), [PaymentTests](src/test/java/group3/application/order/PaymentTests.java), [ConcurrentPaymentTests](src/test/java/group3/application/order/ConcurrentPaymentTests.java), [UnknownPaymentOutcomeTests](src/test/java/group3/application/order/UnknownPaymentOutcomeTests.java), [PaymentReconciliationTests](src/test/java/group3/application/order/PaymentReconciliationTests.java), [OrderPaginationTests](src/test/java/group3/application/order/OrderPaginationTests.java), [ShippingTests](src/test/java/group3/application/order/ShippingTests.java) |
+| `application/profile/` | [AnonymousProfileTests](src/test/java/group3/application/profile/AnonymousProfileTests.java) |
+| `application/promotion/` | [VoucherManagementTests](src/test/java/group3/application/promotion/VoucherManagementTests.java) |
+| `application/recommendation/` | [RecommendationServiceTests](src/test/java/group3/application/recommendation/RecommendationServiceTests.java) |
 | `application/refund/` | [RefundTests](src/test/java/group3/application/refund/RefundTests.java) |
 | `application/report/` | [SalesReportTests](src/test/java/group3/application/report/SalesReportTests.java) |
 | `application/security/` | [AccessPolicyTests](src/test/java/group3/application/security/AccessPolicyTests.java) |
+| `application/tracking/` | [EventTrackingTests](src/test/java/group3/application/tracking/EventTrackingTests.java) |
+| `application/wishlist/` | [WishlistTests](src/test/java/group3/application/wishlist/WishlistTests.java) |
 | `domain/promotion/` | [VoucherTests](src/test/java/group3/domain/promotion/VoucherTests.java) |
 | `infrastructure/persistence/memory/` | [TransactionTests](src/test/java/group3/infrastructure/persistence/memory/TransactionTests.java) |
-| `shared/money/` | [MoneyTests](src/test/java/group3/shared/money/MoneyTests.java) |
-| `presentation/http/account/` | [AuthenticationHttpTests](src/test/java/group3/presentation/http/account/AuthenticationHttpTests.java), [ProfileHttpTests](src/test/java/group3/presentation/http/account/ProfileHttpTests.java) |
+| `infrastructure/recommendation/` | [HttpRecommendationProviderTests](src/test/java/group3/infrastructure/recommendation/HttpRecommendationProviderTests.java) |
+| `shared/` | [MoneyTests](src/test/java/group3/shared/money/MoneyTests.java), [JsonTests](src/test/java/group3/shared/json/JsonTests.java) |
+| `presentation/http/` | [OpenApiContractTests](src/test/java/group3/presentation/http/OpenApiContractTests.java) |
+| `presentation/http/account/` | [AuthenticationHttpTests](src/test/java/group3/presentation/http/account/AuthenticationHttpTests.java), [ProfileHttpTests](src/test/java/group3/presentation/http/account/ProfileHttpTests.java), [PasswordHttpTests](src/test/java/group3/presentation/http/account/PasswordHttpTests.java) |
 | `presentation/http/catalog/` | [CatalogHttpTests](src/test/java/group3/presentation/http/catalog/CatalogHttpTests.java) |
-| `presentation/http/commerce/` | [CartHttpTests](src/test/java/group3/presentation/http/commerce/CartHttpTests.java) |
-| `presentation/http/security/` | [SessionSecurityHttpTests](src/test/java/group3/presentation/http/security/SessionSecurityHttpTests.java) |
+| `presentation/http/commerce/` | [CartHttpTests](src/test/java/group3/presentation/http/commerce/CartHttpTests.java), [AnonymousShoppingHttpTests](src/test/java/group3/presentation/http/commerce/AnonymousShoppingHttpTests.java) |
+| `presentation/http/recommendation/` | [RecommendationHttpTests](src/test/java/group3/presentation/http/recommendation/RecommendationHttpTests.java) |
+| `presentation/http/security/` | [SessionSecurityHttpTests](src/test/java/group3/presentation/http/security/SessionSecurityHttpTests.java), [AdminAccessHttpTests](src/test/java/group3/presentation/http/security/AdminAccessHttpTests.java) |
+| `presentation/http/tracking/` | [EventHttpTests](src/test/java/group3/presentation/http/tracking/EventHttpTests.java) |
 | `presentation/console/` | [ConsoleInputTests](src/test/java/group3/presentation/console/ConsoleInputTests.java), [ConsoleLoginTests](src/test/java/group3/presentation/console/ConsoleLoginTests.java), [ConsoleMenuTests](src/test/java/group3/presentation/console/ConsoleMenuTests.java) |
 | `integration/` | [MainApplicationTests](src/test/java/group3/integration/MainApplicationTests.java) |
-| `integration/http/` | [CheckoutHttpTests](src/test/java/group3/integration/http/CheckoutHttpTests.java) |
+| `integration/http/` | [CheckoutHttpTests](src/test/java/group3/integration/http/CheckoutHttpTests.java), [OrderLifecycleHttpTests](src/test/java/group3/integration/http/OrderLifecycleHttpTests.java) |
 | `integration/console/` | [ConsoleWorkflowTests](src/test/java/group3/integration/console/ConsoleWorkflowTests.java), [ConsoleEncodingTests](src/test/java/group3/integration/console/ConsoleEncodingTests.java) |
 | `support/fixture/` | [BackendFixture](src/test/java/group3/support/fixture/BackendFixture.java) |
 | `support/http/` | [HttpTestSupport](src/test/java/group3/support/http/HttpTestSupport.java) |
 
 Mỗi file `*Tests.java` vẫn chứa các trường hợp của riêng tính năng đó. Các lớp hỗ trợ không có `@Test` và không tự được chạy như một bài test.
+
+## Kiểm tra kết nối với dịch vụ gợi ý Python
+
+`HttpRecommendationProviderTests` dựng HTTP server tạm trong JVM để kiểm tra hợp đồng, thời gian chờ,
+phản hồi sai phiên bản hoặc quá lớn. Để thử với tiến trình Python thật (Python 3.9 trở lên, không cần cài gói),
+bật seed như trong [README](README.md#chạy-và-kiểm-tra) để có sản phẩm, rồi chạy:
+
+```powershell
+python tools/recommendation_stub.py --port 8001
+# Terminal khác, trong thư mục backend/
+$env:FASHION_RECOMMENDATION_PROVIDER = 'http'
+.\mvnw.cmd spring-boot:run
+```
+
+Mở `http://localhost:8080/api/v1/recommendations/home`: `model_version` là `1.0.0`, `fallback` là `false`.
+Chạy lại stub với `--delay-ms 1500`, `--contract-version 2.0.0`, `--fail` hoặc tắt hẳn stub: danh sách vẫn có
+sản phẩm, `model_version` về `rules-1.0`, `fallback` là `true` và `fallback_reason` lần lượt là `TIMEOUT`,
+`INCOMPATIBLE_VERSION`, `UNAVAILABLE`, `UNAVAILABLE`. Sau 3 lần lỗi liên tiếp, 30 giây kế tiếp trả `CIRCUIT_OPEN`
+mà không gọi stub.
 
 ## Cảnh báo và lỗi đã xử lý
 

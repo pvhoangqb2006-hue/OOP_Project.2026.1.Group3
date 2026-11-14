@@ -74,6 +74,26 @@ public final class UserService {
   }
 
   /**
+   * Cho nhân viên tìm và lọc tài khoản cùng lúc; từ khóa rỗng hoặc tiêu chí null được bỏ qua.
+   */
+  public List<User> findUsers(String keyword, Role role, AccountStatus status) {
+    return tx.read(
+        () -> {
+          access.staff();
+          String text = keyword == null || keyword.isBlank() ? null : keyword.trim();
+          return users.findAll().stream()
+              .filter(
+                  u ->
+                      text == null
+                          || TextUtil.containsIgnoreAccents(
+                              u.getFullName() + " " + u.getEmail() + " " + u.getPhone(), text))
+              .filter(u -> role == null || u.getRole() == role)
+              .filter(u -> status == null || u.getStatus() == status)
+              .toList();
+        });
+  }
+
+  /**
    * Cho quản lý khóa tài khoản khác trong giao dịch.
    */
   public void lockUser(String id) {

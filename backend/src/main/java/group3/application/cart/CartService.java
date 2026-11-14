@@ -3,22 +3,28 @@ package group3.application.cart;
 import group3.application.idempotency.IdempotencyService;
 import group3.application.port.persistence.Repository;
 import group3.application.port.persistence.UnitOfWork;
-import group3.application.security.AccessPolicy;
-import group3.domain.account.Customer;
+import group3.application.profile.Shopper;
+import group3.application.profile.ShopperContext;
+import group3.application.tracking.TrackingService;
 import group3.domain.account.User;
 import group3.domain.cart.Cart;
+import group3.domain.cart.CartItem;
 import group3.domain.cart.PriceQuote;
 import group3.domain.catalog.Product;
 import group3.domain.catalog.ProductVariant;
+import group3.domain.profile.VisitorProfile;
+import group3.domain.tracking.EventType;
 import group3.shared.crypto.Fingerprint;
+import group3.shared.exception.AccessDeniedException;
 import group3.shared.exception.ConflictException;
 import group3.shared.exception.NotFoundException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.UUID;
 
 /**
- * Dịch vụ giỏ hàng của khách hàng hiện tại, phát hành báo giá và kiểm tra revision cùng khóa chống xử lý
- * trùng khi sửa giỏ.
+ * Dịch vụ giỏ hàng của người mua hiện tại: khách hàng đã đăng nhập hoặc khách ẩn danh có hồ sơ. Phát hành báo
+ * giá cho khách hàng, kiểm tra revision và khóa chống xử lý trùng khi sửa giỏ, ghi sự kiện thêm/bỏ khỏi giỏ.
  */
 public final class CartService {
   // Repository lưu tài khoản.
@@ -27,12 +33,16 @@ public final class CartService {
   private final Repository<Product> products;
   // Repository lưu báo giá giỏ hàng.
   private final Repository<PriceQuote> quotes;
+  // Repository lưu hồ sơ ẩn danh chứa giỏ của khách chưa đăng nhập.
+  private final Repository<VisitorProfile> profiles;
   // Ranh giới giao dịch đọc/ghi cho các thao tác dữ liệu.
   private final UnitOfWork tx;
-  // Chính sách xác thực và kiểm tra quyền người thao tác.
-  private final AccessPolicy access;
+  // Xác định người mua của yêu cầu hiện tại.
+  private final ShopperContext shoppers;
   // Dịch vụ chống thực thi yêu cầu trùng.
   private final IdempotencyService idempotency;
+  // Dịch vụ ghi sự kiện hành vi.
+  private final TrackingService tracking;
   // Nguồn thời gian được truyền vào để kiểm soát hạn và hỗ trợ kiểm thử.
   private final Clock clock;
 
@@ -43,57 +53,61 @@ public final class CartService {
       Repository<User> users,
       Repository<Product> products,
       Repository<PriceQuote> quotes,
+      Repository<VisitorProfile> profiles,
       UnitOfWork tx,
-      AccessPolicy access,
+      ShopperContext shoppers,
       IdempotencyService idempotency,
+      TrackingService tracking,
       Clock clock) {
     this.users = users;
     this.products = products;
     this.quotes = quotes;
+    this.profiles = profiles;
     this.tx = tx;
-    this.access = access;
+    this.shoppers = shoppers;
     this.idempotency = idempotency;
+    this.tracking = tracking;
     this.clock = clock;
   }
 
   /**
-   * Đọc giỏ của khách hàng đang xác thực.
+   * Đọc giỏ của người mua hiện tại.
    */
   public Cart viewCart() {
-    return tx.read(() -> access.customer().getCart());
+    return tx.read(() -> shoppers.current().cart());
   }
 
   /**
    * Gói giỏ và báo giá được lấy trong cùng một giao dịch.
    *
-   * @param cart Giỏ của khách hàng.
-   * @param quote Báo giá vừa tạo cho giỏ.
+   * @param cart Giỏ của người mua.
+   * @param quote Báo giá vừa tạo cho giỏ, null với khách ẩn danh.
    */
   public record QuotedCart(Cart cart, PriceQuote quote) {}
 
   /**
-   * Lấy giỏ và tạo báo giá có hiệu lực 10 phút trong cùng giao dịch.
+   * Lấy giỏ và tạo báo giá có hiệu lực 10 phút cho khách hàng; khách ẩn danh chỉ nhận giỏ vì phải đăng nhập
+   * trước khi đặt hàng.
    */
   public QuotedCart quotedCart() {
     return tx.write(
         () -> {
-          Customer user = access.customer();
-          PriceQuote quote = new PriceQuote(user, clock.instant().plus(Duration.ofMinutes(10)));
-          quotes.insert(quote);
-          return new QuotedCart(user.getCart(), quote);
+          Shopper shopper = shoppers.current();
+          if (shopper.isAnonymous()) return new QuotedCart(shopper.cart(), null);
+          PriceQuote quote = newQuote(shopper);
+          return new QuotedCart(shopper.cart(), quote);
         });
   }
 
   /**
-   * Tạo và lưu báo giá 10 phút cho giỏ hiện tại.
+   * Tạo và lưu báo giá 10 phút cho giỏ của khách hàng đã đăng nhập.
    */
   public PriceQuote quote() {
     return tx.write(
         () -> {
-          Customer user = access.customer();
-          PriceQuote quote = new PriceQuote(user, clock.instant().plus(Duration.ofMinutes(10)));
-          quotes.insert(quote);
-          return quote;
+          Shopper shopper = shoppers.current();
+          if (shopper.isAnonymous()) throw new AccessDeniedException("AUTHENTICATION_REQUIRED");
+          return newQuote(shopper);
         });
   }
 
@@ -103,48 +117,86 @@ public final class CartService {
   public Cart setQuantity(String sku, int quantity, long revision, String key) {
     return tx.write(
         () -> {
-          Customer user = access.customer();
+          Shopper shopper = shoppers.current();
           return idempotency.execute(
-              user.getId(),
+              shopper.ownerKey(),
               "cart.put",
               key,
               Fingerprint.of(sku, "" + quantity, "" + revision),
               () -> {
-                checkRevision(user.getCart(), revision);
+                Cart cart = shopper.cart();
+                checkRevision(cart, revision);
                 ProductVariant variant = variant(sku);
-                boolean exists =
-                    user.getCart().getItems().stream()
-                        .anyMatch(i -> i.getVariant().equals(variant));
-                if (exists) user.getCart().updateQuantity(variant, quantity);
-                else user.getCart().add(variant, quantity);
-                users.save(user);
-                return user.getCart();
+                int before =
+                    cart.getItems().stream()
+                        .filter(i -> i.getVariant().equals(variant))
+                        .mapToInt(CartItem::getQuantity)
+                        .findFirst()
+                        .orElse(0);
+                if (before > 0) cart.updateQuantity(variant, quantity);
+                else cart.add(variant, quantity);
+                persist(shopper);
+                if (quantity > before)
+                  tracking.recordBackendEvent(
+                      shopper.ownerKey(),
+                      EventType.ADD_TO_CART,
+                      variant.getProduct(),
+                      UUID.randomUUID().toString());
+                return cart;
               });
         });
   }
 
   /**
-   * Xóa SKU sau khi kiểm tra revision và khóa chống xử lý trùng; lưu giỏ qua tài khoản chủ sở hữu.
+   * Xóa SKU sau khi kiểm tra revision và khóa chống xử lý trùng; lưu giỏ qua chủ sở hữu.
    */
   public Cart removeFromCart(String sku, long revision, String key) {
     return tx.write(
         () -> {
-          Customer user = access.customer();
+          Shopper shopper = shoppers.current();
           return idempotency.execute(
-              user.getId(),
+              shopper.ownerKey(),
               "cart.delete",
               key,
               Fingerprint.of(sku, "" + revision),
               () -> {
-                checkRevision(user.getCart(), revision);
-                user.getCart().getItems().stream()
+                Cart cart = shopper.cart();
+                checkRevision(cart, revision);
+                cart.getItems().stream()
                     .filter(i -> i.getVariant().getId().equals(sku))
                     .findFirst()
-                    .ifPresent(i -> user.getCart().remove(i.getVariant()));
-                users.save(user);
-                return user.getCart();
+                    .ifPresent(
+                        i -> {
+                          ProductVariant variant = i.getVariant();
+                          cart.remove(variant);
+                          tracking.recordBackendEvent(
+                              shopper.ownerKey(),
+                              EventType.REMOVE_FROM_CART,
+                              variant.getProduct(),
+                              UUID.randomUUID().toString());
+                        });
+                persist(shopper);
+                return cart;
               });
         });
+  }
+
+  /**
+   * Tạo báo giá 10 phút cho khách hàng và lưu lại.
+   */
+  private PriceQuote newQuote(Shopper shopper) {
+    PriceQuote quote =
+        new PriceQuote(shopper.customer(), clock.instant().plus(Duration.ofMinutes(10)));
+    quotes.insert(quote);
+    return quote;
+  }
+
+  /**
+   * Lưu giỏ qua tài khoản hoặc hồ sơ ẩn danh đang sở hữu giỏ.
+   */
+  private void persist(Shopper shopper) {
+    if (shopper.isAnonymous()) profiles.save(shopper.profile());
+    else users.save(shopper.customer());
   }
 
   /**

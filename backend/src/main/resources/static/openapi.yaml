@@ -1,0 +1,1724 @@
+openapi: 3.0.3
+info:
+  title: Fashion Store Backend API
+  version: 1.1.0
+  description: >-
+    Hợp đồng HTTP/JSON giữa frontend và backend Java. Mọi trường JSON dùng snake_case; JSON có trường
+    không được khai báo bị từ chối với HTTP 400. Lỗi luôn trả application/problem+json gồm code dạng
+    UPPER_SNAKE và request_id để truy vết.
+
+
+    Luồng phiên - gọi POST /api/v1/session trước để nhận cookie phiên và csrf_token, rồi gửi token qua
+    header X-CSRF-TOKEN cho mọi yêu cầu ghi. Khách chưa đăng nhập còn nhận cookie HttpOnly profile_token
+    (30 ngày) gắn với hồ sơ ẩn danh; giỏ, danh sách yêu thích và hồ sơ hành vi của hồ sơ này được gộp vào
+    tài khoản khi đăng nhập. Sau đăng nhập hoặc đăng xuất phải dùng csrf_token mới.
+
+
+    Profile demo lưu dữ liệu trong RAM; thanh toán và vận chuyển là mô phỏng, mọi đơn mang mode DEMO.
+servers:
+  - url: http://localhost:8080
+tags:
+  - name: Session
+    description: Phiên, đăng ký, đăng nhập và hồ sơ cá nhân
+  - name: Catalog
+    description: Tra cứu sản phẩm công khai
+  - name: Cart
+    description: Giỏ hàng của tài khoản hoặc hồ sơ ẩn danh
+  - name: Orders
+    description: Đặt hàng, thanh toán lại, hủy và hoàn tiền của khách hàng
+  - name: Favorites
+    description: Danh sách yêu thích
+  - name: Events
+    description: Ghi hành vi người dùng
+  - name: Recommendations
+    description: Gợi ý sản phẩm có phương án dự phòng
+  - name: Admin
+    description: Chức năng nhân viên và quản lý; dịch vụ kiểm tra vai trò ở từng thao tác
+paths:
+  /api/v1/session:
+    post:
+      tags: [Session]
+      operationId: bootstrapSession
+      summary: Khởi tạo phiên, token CSRF và hồ sơ ẩn danh
+      description: >-
+        Không cần CSRF. Nếu trình duyệt gửi Origin thì phải cùng nguồn với backend. Khách chưa đăng nhập
+        nhận profile_id và cookie profile_token; hồ sơ còn hạn được khôi phục từ cookie thay vì tạo mới.
+      security: []
+      responses:
+        '200':
+          description: Phiên hiện tại
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionResponse'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/auth/register:
+    post:
+      tags: [Session]
+      operationId: register
+      summary: Đăng ký tài khoản khách hàng
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RegisterRequest'}
+      responses:
+        '201':
+          description: Tài khoản đã tạo
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/auth/login:
+    post:
+      tags: [Session]
+      operationId: login
+      summary: Đăng nhập, đổi ID phiên và gộp dữ liệu ẩn danh
+      description: >-
+        Trả csrf_token mới. Giỏ, danh sách yêu thích và hồ sơ hành vi của hồ sơ ẩn danh trong phiên được
+        gộp vào tài khoản khách hàng; cookie profile_token bị xóa. Đăng nhập sang tài khoản khác khi chưa
+        đăng xuất trả 409 ACCOUNT_SWITCH_REQUIRES_LOGOUT; sai thông tin trả 401 INVALID_CREDENTIALS.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200':
+          description: Đăng nhập thành công
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginResponse'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/auth/logout:
+    post:
+      tags: [Session]
+      operationId: logout
+      summary: Đăng xuất và tạo phiên ẩn danh mới
+      security: [{session: [], csrf: []}]
+      responses:
+        '200':
+          description: Phiên mới chưa đăng nhập
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LogoutResponse'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/users/me:
+    get:
+      tags: [Session]
+      operationId: getMyProfile
+      summary: Xem hồ sơ của tài khoản đang đăng nhập
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Hồ sơ công khai
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        default: {$ref: '#/components/responses/Problem'}
+    patch:
+      tags: [Session]
+      operationId: updateMyProfile
+      summary: Sửa họ tên và số điện thoại
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateProfileRequest'}
+      responses:
+        '200':
+          description: Hồ sơ sau khi sửa
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/users/me/password:
+    post:
+      tags: [Session]
+      operationId: changeMyPassword
+      summary: Đổi mật khẩu
+      description: Mật khẩu cũ sai trả 403 INVALID_CREDENTIALS. Thành công thì ID phiên được đổi.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChangePasswordRequest'}
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/catalog/articles:
+    get:
+      tags: [Catalog]
+      operationId: listArticles
+      summary: Tìm kiếm, lọc, sắp xếp và phân trang sản phẩm đang bán
+      description: >-
+        Cursor gắn với bộ lọc và phiên bản catalog; đổi bộ lọc hoặc catalog thay đổi thì cursor cũ trả 409
+        CURSOR_EXPIRED. Khoảng giá ngược trả 422 INVALID_PRICE_RANGE.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Limit20'
+        - $ref: '#/components/parameters/Cursor'
+        - {name: q, in: query, description: Từ khóa trong tên, thương hiệu hoặc tên danh mục, không phân biệt dấu, schema: {type: string}}
+        - {name: category, in: query, description: ID danh mục, schema: {type: string}}
+        - {name: brand, in: query, schema: {type: string}}
+        - {name: min_price, in: query, description: Giá thấp nhất (VND), schema: {type: number, minimum: 0}}
+        - {name: max_price, in: query, description: Giá cao nhất (VND), schema: {type: number, minimum: 0}}
+        - {name: size, in: query, description: Có biến thể size này, không phân biệt hoa thường, schema: {type: string}}
+        - {name: color, in: query, description: Có biến thể màu này, không phân biệt dấu, schema: {type: string}}
+        - {name: sort, in: query, schema: {$ref: '#/components/schemas/ProductSort'}}
+      responses:
+        '200':
+          description: Một trang sản phẩm
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CatalogPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/catalog/articles/{article_id}:
+    parameters:
+      - $ref: '#/components/parameters/ArticleId'
+    get:
+      tags: [Catalog]
+      operationId: getArticle
+      summary: Xem chi tiết sản phẩm đang bán
+      security: []
+      responses:
+        '200':
+          description: Chi tiết cùng SKU, ảnh và danh mục
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ArticleDetail'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/catalog/articles/{article_id}/similar:
+    parameters:
+      - $ref: '#/components/parameters/ArticleId'
+    get:
+      tags: [Catalog]
+      operationId: listSimilarArticles
+      summary: Tối đa 4 sản phẩm cùng danh mục, giá gần nhất
+      security: []
+      responses:
+        '200':
+          description: Sản phẩm tương tự
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ArticlePage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/catalog/articles/{article_id}/related:
+    parameters:
+      - $ref: '#/components/parameters/ArticleId'
+    get:
+      tags: [Catalog, Recommendations]
+      operationId: getRelatedRecommendations
+      summary: Gợi ý sản phẩm liên quan với sản phẩm đang xem
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Limit8'
+      responses:
+        '200':
+          description: Kết quả gợi ý vị trí RELATED
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Recommendation'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/catalog/categories:
+    get:
+      tags: [Catalog]
+      operationId: listCategories
+      summary: Danh sách danh mục
+      security: []
+      responses:
+        '200':
+          description: Toàn bộ danh mục
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CategoryPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/cart:
+    get:
+      tags: [Cart]
+      operationId: getCart
+      summary: Xem giỏ hàng
+      description: >-
+        Dùng được cho khách hàng đã đăng nhập hoặc hồ sơ ẩn danh. Chỉ khách hàng đã đăng nhập mới nhận
+        quote_token (hiệu lực 10 phút) để đặt hàng; giỏ ẩn danh trả quote_token null. Không có tài khoản lẫn
+        hồ sơ ẩn danh trả 401 AUTHENTICATION_REQUIRED.
+        Phản hồi dùng Cache-Control no-store và ETag đổi khi cấp báo giá mới.
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Giỏ hiện hành
+          headers:
+            ETag: {$ref: '#/components/headers/CartETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cart'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/cart/items/{sku_id}:
+    parameters:
+      - $ref: '#/components/parameters/SkuId'
+    put:
+      tags: [Cart]
+      operationId: setCartItemQuantity
+      summary: Đặt số lượng tuyệt đối cho một SKU
+      description: Số lượng 1-99 và không vượt tồn kho; xóa dòng bằng DELETE. Revision cũ trả 412 CART_REVISION_MISMATCH.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateCartItemRequest'}
+      responses:
+        '200':
+          description: Giỏ sau khi đổi, chưa kèm báo giá
+          headers:
+            ETag: {$ref: '#/components/headers/CartETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cart'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      tags: [Cart]
+      operationId: removeCartItem
+      summary: Xóa một SKU khỏi giỏ
+      security: [{session: [], csrf: []}]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Giỏ sau khi xóa, chưa kèm báo giá
+          headers:
+            ETag: {$ref: '#/components/headers/CartETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Cart'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/orders:
+    get:
+      tags: [Orders]
+      operationId: listMyOrders
+      summary: Đơn của khách hàng, mới nhất trước
+      security: [{session: []}]
+      parameters:
+        - $ref: '#/components/parameters/Limit20'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Một trang đơn hàng
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      tags: [Orders]
+      operationId: placeOrder
+      summary: Đặt hàng từ giỏ theo báo giá
+      description: >-
+        Gửi lại cùng Idempotency-Key và nội dung trả kết quả checkout đầu tiên, kể cả khi kết quả đến từ đối soát.
+        Cùng key với nội dung khác bị từ chối. Lượt thanh toán còn chờ kết quả trả 409 OPERATION_IN_PROGRESS
+        kể cả khi gửi khóa hoặc báo giá mới.
+        Thanh toán trả trước bị từ chối thì trả lại hàng và voucher, giữ giỏ. Kết quả cổng thanh toán không
+        rõ ràng giữ đơn ở PROCESSING để đối soát.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CheckoutRequest'}
+      responses:
+        '201':
+          description: Đơn đã tạo
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/orders/{order_id}:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      tags: [Orders]
+      operationId: getMyOrder
+      summary: Chi tiết một đơn của chính khách hàng
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Chi tiết đơn
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/orders/{order_id}/payment:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    post:
+      tags: [Orders]
+      operationId: retryOrderPayment
+      summary: Thanh toán lại đơn trả trước đang chờ hoặc vừa bị từ chối
+      description: Chỉ trong thời hạn báo giá; hết hạn thì hủy đơn và đặt đơn mới.
+      security: [{session: [], csrf: []}]
+      responses:
+        '200':
+          description: Đơn sau khi xử lý thanh toán
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/orders/{order_id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    post:
+      tags: [Orders]
+      operationId: cancelMyOrder
+      summary: Hủy đơn theo máy trạng thái
+      security: [{session: [], csrf: []}]
+      responses:
+        '200':
+          description: Đơn sau khi hủy
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/orders/{order_id}/refund-requests:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    post:
+      tags: [Orders]
+      operationId: requestRefund
+      summary: Gửi yêu cầu hoàn tiền cho đơn đã giao
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReasonRequest'}
+      responses:
+        '201':
+          description: Yêu cầu đang chờ duyệt
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refund'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/refund-requests:
+    get:
+      tags: [Orders]
+      operationId: listMyRefundRequests
+      summary: Yêu cầu hoàn tiền của khách hàng, mới nhất trước
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Danh sách yêu cầu
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RefundPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/favorites:
+    get:
+      tags: [Favorites]
+      operationId: listFavorites
+      summary: Sản phẩm yêu thích còn đang bán, mới thêm trước
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Danh sách yêu thích
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ArticlePage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/favorites/{article_id}:
+    parameters:
+      - $ref: '#/components/parameters/ArticleId'
+    post:
+      tags: [Favorites]
+      operationId: addFavorite
+      summary: Thêm sản phẩm vào danh sách yêu thích
+      description: Gọi lặp không tạo bản ghi trùng. Tối đa 200 sản phẩm (409 WISHLIST_FULL).
+      security: [{session: [], csrf: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      tags: [Favorites]
+      operationId: removeFavorite
+      summary: Bỏ sản phẩm khỏi danh sách yêu thích
+      security: [{session: [], csrf: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/events:
+    post:
+      tags: [Events]
+      operationId: trackEvent
+      summary: Ghi một sự kiện IMPRESSION, CLICK hoặc VIEW
+      description: >-
+        event_id do client tạo (UUID). Gửi lại cùng nội dung trả DUPLICATE; cùng ID khác nội dung trả 409
+        EVENT_ID_CONFLICT. Sự kiện không hợp lệ trả 422 với mã cụ thể. FAVORITE, ADD_TO_CART,
+        REMOVE_FROM_CART và PURCHASE do backend tự ghi.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TrackEventRequest'}
+      responses:
+        '202':
+          description: Đã nhận hoặc đã có từ trước
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EventResult'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/events/batch:
+    post:
+      tags: [Events]
+      operationId: trackEventBatch
+      summary: Ghi tối đa 100 sự kiện, mỗi sự kiện có kết quả riêng
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TrackEventBatchRequest'}
+      responses:
+        '200':
+          description: Kết quả theo đúng thứ tự gửi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EventBatch'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/recommendations/home:
+    get:
+      tags: [Recommendations]
+      operationId: getHomeRecommendations
+      summary: Gợi ý cho trang chủ
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Limit8'
+      responses:
+        '200':
+          description: Kết quả gợi ý vị trí HOME
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Recommendation'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/recommendations/personalized:
+    get:
+      tags: [Recommendations]
+      operationId: getPersonalizedRecommendations
+      summary: Gợi ý theo hồ sơ hành vi; chưa đủ dữ liệu thì xếp theo độ phổ biến
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Limit8'
+      responses:
+        '200':
+          description: Kết quả gợi ý vị trí PERSONALIZED
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Recommendation'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/recommendations/cart:
+    get:
+      tags: [Recommendations]
+      operationId: getCartRecommendations
+      summary: Gợi ý dựa trên giỏ hiện tại, không lặp sản phẩm đã có trong giỏ
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Limit8'
+      responses:
+        '200':
+          description: Kết quả gợi ý vị trí CART
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Recommendation'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/users:
+    get:
+      tags: [Admin]
+      operationId: searchUsers
+      summary: Tìm và lọc tài khoản (nhân viên, quản lý)
+      security: [{session: []}]
+      parameters:
+        - {name: q, in: query, description: Từ khóa trong email, họ tên hoặc số điện thoại, schema: {type: string}}
+        - {name: role, in: query, schema: {$ref: '#/components/schemas/Role'}}
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/AccountStatus'}}
+      responses:
+        '200':
+          description: Tài khoản khớp điều kiện
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/users/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    delete:
+      tags: [Admin]
+      operationId: deleteUser
+      summary: Xóa tài khoản khác (quản lý)
+      security: [{session: [], csrf: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/users/{user_id}/lock:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [Admin]
+      operationId: lockUser
+      summary: Khóa tài khoản khác (quản lý)
+      security: [{session: [], csrf: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/users/{user_id}/unlock:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [Admin]
+      operationId: unlockUser
+      summary: Mở khóa tài khoản chưa bị xóa (quản lý)
+      security: [{session: [], csrf: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/staff:
+    get:
+      tags: [Admin]
+      operationId: listStaff
+      summary: Danh sách nhân viên (quản lý)
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Nhân viên hiện có
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StaffPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      tags: [Admin]
+      operationId: addStaff
+      summary: Thêm nhân viên (quản lý)
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateStaffRequest'}
+      responses:
+        '201':
+          description: Nhân viên mới
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Staff'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/staff/{staff_id}:
+    parameters:
+      - $ref: '#/components/parameters/StaffId'
+    patch:
+      tags: [Admin]
+      operationId: updateStaff
+      summary: Sửa thông tin nhân viên (quản lý)
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateStaffRequest'}
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      tags: [Admin]
+      operationId: removeStaff
+      summary: Xóa nhân viên (quản lý)
+      security: [{session: [], csrf: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/products:
+    get:
+      tags: [Admin]
+      operationId: listAllProducts
+      summary: Sản phẩm ở mọi trạng thái kèm tồn kho (nhân viên)
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Toàn bộ sản phẩm
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminProductPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      tags: [Admin]
+      operationId: proposeProduct
+      summary: Đề xuất thêm sản phẩm, chờ quản lý duyệt
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateProductRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/ChangeRequestAccepted'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/products/{article_id}:
+    parameters:
+      - $ref: '#/components/parameters/ArticleId'
+    patch:
+      tags: [Admin]
+      operationId: proposeProductUpdate
+      summary: Đề xuất sửa thông tin sản phẩm
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateProductRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/ChangeRequestAccepted'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      tags: [Admin]
+      operationId: proposeProductRemoval
+      summary: Đề xuất gỡ sản phẩm
+      security: [{session: [], csrf: []}]
+      responses:
+        '202': {$ref: '#/components/responses/ChangeRequestAccepted'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/products/{article_id}/price-change-requests:
+    parameters:
+      - $ref: '#/components/parameters/ArticleId'
+    post:
+      tags: [Admin]
+      operationId: proposePriceChange
+      summary: Đề xuất đổi giá
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChangePriceRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/ChangeRequestAccepted'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/products/{article_id}/images:
+    parameters:
+      - $ref: '#/components/parameters/ArticleId'
+    post:
+      tags: [Admin]
+      operationId: addProductImage
+      summary: Thêm ảnh sản phẩm
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProductImageRequest'}
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      tags: [Admin]
+      operationId: removeProductImage
+      summary: Xóa một ảnh theo URL
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {name: url, in: query, required: true, schema: {type: string}}
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/categories:
+    post:
+      tags: [Admin]
+      operationId: addCategory
+      summary: Thêm danh mục
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CategoryRequest'}
+      responses:
+        '201':
+          description: Danh mục mới
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Category'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/categories/{category_id}:
+    parameters:
+      - $ref: '#/components/parameters/CategoryId'
+    patch:
+      tags: [Admin]
+      operationId: renameCategory
+      summary: Đổi tên danh mục
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CategoryRequest'}
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+    delete:
+      tags: [Admin]
+      operationId: deleteCategory
+      summary: Xóa danh mục không còn sản phẩm
+      security: [{session: [], csrf: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/inventory:
+    get:
+      tags: [Admin]
+      operationId: listInventory
+      summary: Tồn kho từng SKU
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Tồn kho hiện tại
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InventoryPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/inventory/{article_id}/skus/{sku_id}/stock-updates:
+    parameters:
+      - $ref: '#/components/parameters/ArticleId'
+      - $ref: '#/components/parameters/SkuId'
+    post:
+      tags: [Admin]
+      operationId: proposeStockUpdate
+      summary: Đề xuất đặt lại số tồn của SKU
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StockUpdateRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/ChangeRequestAccepted'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/inventory/{article_id}/skus/{sku_id}/restock-requests:
+    parameters:
+      - $ref: '#/components/parameters/ArticleId'
+      - $ref: '#/components/parameters/SkuId'
+    post:
+      tags: [Admin]
+      operationId: proposeRestock
+      summary: Đề xuất nhập thêm hàng
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RestockRequest'}
+      responses:
+        '202': {$ref: '#/components/responses/ChangeRequestAccepted'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/change-requests:
+    get:
+      tags: [Admin]
+      operationId: listPendingChangeRequests
+      summary: Yêu cầu thay đổi đang chờ duyệt (quản lý)
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Yêu cầu chờ duyệt
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ChangeRequestPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/change-requests/{request_id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/ChangeRequestId'
+    post:
+      tags: [Admin]
+      operationId: approveChangeRequest
+      summary: Duyệt yêu cầu thay đổi (quản lý)
+      description: Dữ liệu đã đổi kể từ lúc đề xuất thì trả 409 để tránh ghi đè.
+      security: [{session: [], csrf: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/change-requests/{request_id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/ChangeRequestId'
+    post:
+      tags: [Admin]
+      operationId: rejectChangeRequest
+      summary: Từ chối yêu cầu thay đổi (quản lý)
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReasonRequest'}
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/vouchers:
+    get:
+      tags: [Admin]
+      operationId: listVouchers
+      summary: Danh sách voucher (nhân viên)
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Voucher sắp theo mã
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VoucherPage'}
+        default: {$ref: '#/components/responses/Problem'}
+    post:
+      tags: [Admin]
+      operationId: createVoucher
+      summary: Tạo voucher FIXED hoặc PERCENT (quản lý)
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateVoucherRequest'}
+      responses:
+        '201':
+          description: Voucher mới
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Voucher'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/vouchers/{voucher_id}:
+    parameters:
+      - $ref: '#/components/parameters/VoucherId'
+    patch:
+      tags: [Admin]
+      operationId: updateVoucher
+      summary: Đổi hạn dùng, số lượt hoặc bật/tắt voucher (quản lý)
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateVoucherRequest'}
+      responses:
+        '200':
+          description: Voucher sau khi sửa
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Voucher'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/orders:
+    get:
+      tags: [Admin]
+      operationId: listAllOrders
+      summary: Đơn của mọi khách hàng, mới nhất trước (nhân viên)
+      security: [{session: []}]
+      parameters:
+        - $ref: '#/components/parameters/Limit20'
+        - $ref: '#/components/parameters/Cursor'
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/OrderStatus'}}
+      responses:
+        '200':
+          description: Một trang đơn hàng
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/orders/{order_id}/shipments:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    post:
+      tags: [Admin]
+      operationId: createShipment
+      summary: Tạo vận đơn cho đơn đã xác nhận
+      security: [{session: [], csrf: []}]
+      responses:
+        '201':
+          description: Vận đơn mới, đơn chuyển sang SHIPPING
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Shipment'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/orders/{order_id}/delivery:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    post:
+      tags: [Admin]
+      operationId: confirmDelivery
+      summary: Xác nhận đơn đang giao đã giao thành công
+      description: Đơn COD được ghi nhận đã thanh toán khi giao thành công.
+      security: [{session: [], csrf: []}]
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/payments/reconciliation:
+    post:
+      tags: [Admin]
+      operationId: reconcilePayments
+      summary: Chạy đối soát thanh toán ngay (quản lý)
+      description: >-
+        Tra cứu cổng thanh toán theo khóa chống trùng cho các đơn còn PROCESSING hoặc REFUNDING quá thời gian
+        chờ, rồi xác nhận, hủy hoặc hoàn tất hoàn tiền. Kết quả chưa rõ được giữ nguyên để lần sau xử lý.
+        Backend cũng tự chạy định kỳ.
+      security: [{session: [], csrf: []}]
+      responses:
+        '200':
+          description: Số đơn theo từng kết quả
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reconciliation'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/refund-requests:
+    get:
+      tags: [Admin]
+      operationId: listRefundRequests
+      summary: Toàn bộ yêu cầu hoàn tiền (quản lý)
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Yêu cầu hoàn tiền
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RefundPage'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/refund-requests/{refund_id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/RefundId'
+    post:
+      tags: [Admin]
+      operationId: approveRefund
+      summary: Duyệt hoàn tiền, hoàn qua cổng thanh toán và nhập lại kho (quản lý)
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ApproveRefundRequest'}
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/refund-requests/{refund_id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/RefundId'
+    post:
+      tags: [Admin]
+      operationId: rejectRefund
+      summary: Từ chối hoàn tiền (quản lý)
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReasonRequest'}
+      responses:
+        '204': {$ref: '#/components/responses/NoContent'}
+        default: {$ref: '#/components/responses/Problem'}
+  /api/v1/admin/reports/sales:
+    get:
+      tags: [Admin]
+      operationId: getSalesReport
+      summary: Báo cáo doanh thu theo khoảng ngày UTC (quản lý)
+      security: [{session: []}]
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Số liệu bán hàng
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SalesReport'}
+        default: {$ref: '#/components/responses/Problem'}
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: Cookie phiên HttpOnly do POST /api/v1/session hoặc đăng nhập cấp.
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-TOKEN
+      description: csrf_token lấy từ /session, /auth/login hoặc /auth/logout.
+  headers:
+    CartETag:
+      description: ETag trong dấu ngoặc kép, chứa revision giỏ và có thể kèm dấu vân tay của phản hồi. Gửi nguyên giá trị qua If-Match.
+      schema: {type: string, example: '"3"'}
+  parameters:
+    Limit20:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+    Limit8:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 50, default: 8}
+    Cursor:
+      name: cursor
+      in: query
+      description: Giá trị next_cursor của trang trước; bỏ trống để lấy trang đầu.
+      schema: {type: string}
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag hoặc revision hiện hành của giỏ.
+      schema: {type: string, example: '"3"'}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Khóa do client tạo cho mỗi thao tác; gửi lại cùng khóa khi thử lại.
+      schema: {type: string}
+    ArticleId:
+      name: article_id
+      in: path
+      required: true
+      schema: {type: string}
+    SkuId:
+      name: sku_id
+      in: path
+      required: true
+      schema: {type: string}
+    OrderId:
+      name: order_id
+      in: path
+      required: true
+      schema: {type: string}
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema: {type: string}
+    StaffId:
+      name: staff_id
+      in: path
+      required: true
+      schema: {type: string}
+    CategoryId:
+      name: category_id
+      in: path
+      required: true
+      schema: {type: string}
+    ChangeRequestId:
+      name: request_id
+      in: path
+      required: true
+      schema: {type: string}
+    VoucherId:
+      name: voucher_id
+      in: path
+      required: true
+      schema: {type: string}
+    RefundId:
+      name: refund_id
+      in: path
+      required: true
+      schema: {type: string}
+  responses:
+    NoContent:
+      description: Thành công, không có nội dung
+    ChangeRequestAccepted:
+      description: Yêu cầu thay đổi đã tạo, chờ quản lý duyệt
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ChangeRequest'}
+    Problem:
+      description: >-
+        Lỗi có cấu trúc. 400 dữ liệu sai dạng, 401 chưa xác thực, 403 không đủ quyền hoặc CSRF sai, 404 không
+        tìm thấy hoặc không thuộc người gọi, 409 vi phạm quy tắc nghiệp vụ, 412 revision giỏ đã cũ, 422 dữ liệu
+        không hợp lệ, 503 lỗi tạm thời có thể thử lại.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+  schemas:
+    Problem:
+      type: object
+      required: [status, code, retryable]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        instance: {type: string}
+        code:
+          type: string
+          description: >-
+            Mã lỗi ổn định cho client, ví dụ AUTHENTICATION_REQUIRED, FORBIDDEN, CSRF_INVALID,
+            RESOURCE_NOT_FOUND, INVALID_LIMIT, INVALID_CURSOR, CURSOR_EXPIRED, CART_REVISION_MISMATCH,
+            QUOTE_EXPIRED, PAYMENT_DECLINED, EVENT_TYPE_NOT_ALLOWED.
+        request_id: {type: string}
+        retryable: {type: boolean}
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: {type: string, description: Số thập phân dạng chuỗi để không mất độ chính xác, example: '100000.00'}
+        currency: {type: string, example: VND}
+    Address:
+      type: object
+      required: [receiver_name, phone, street, city]
+      properties:
+        receiver_name: {type: string}
+        phone: {type: string, example: '0901000003'}
+        street: {type: string}
+        city: {type: string}
+    Role:
+      type: string
+      enum: [CUSTOMER, STAFF, MANAGER]
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, LOCKED, DELETED]
+    RequestStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED]
+    ProductStatus:
+      type: string
+      enum: [PENDING, ACTIVE, REJECTED, REMOVED]
+    ProductSort:
+      type: string
+      enum: [NEWEST, PRICE_ASC, PRICE_DESC, NAME, BEST_SELLING]
+    OrderStatus:
+      type: string
+      enum: [PENDING, CONFIRMED, SHIPPING, DELIVERED, CANCELLED, REFUNDED]
+    PaymentStatus:
+      type: string
+      enum: [UNPAID, PROCESSING, REFUNDING, PAID, FAILED, REFUNDED]
+    PaymentMethod:
+      type: string
+      enum: [COD, CARD, E_WALLET]
+    Availability:
+      type: string
+      enum: [IN_STOCK, OUT_OF_STOCK]
+    SessionResponse:
+      type: object
+      required: [session_id, csrf_token, authenticated]
+      properties:
+        session_id: {type: string, description: ID công khai của phiên, khác cookie phiên}
+        csrf_token: {type: string}
+        authenticated: {type: boolean}
+        profile_id: {type: string, description: Chỉ có khi chưa đăng nhập}
+    RegisterRequest:
+      type: object
+      required: [email, password, full_name, phone]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string, format: password}
+        full_name: {type: string}
+        phone: {type: string}
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string, format: password}
+    LoginResponse:
+      type: object
+      required: [user, csrf_token]
+      properties:
+        user: {$ref: '#/components/schemas/User'}
+        csrf_token: {type: string}
+    LogoutResponse:
+      type: object
+      required: [authenticated, csrf_token, session_id]
+      properties:
+        authenticated: {type: boolean}
+        csrf_token: {type: string}
+        session_id: {type: string}
+    UpdateProfileRequest:
+      type: object
+      required: [full_name, phone]
+      properties:
+        full_name: {type: string}
+        phone: {type: string}
+    ChangePasswordRequest:
+      type: object
+      required: [old_password, new_password]
+      properties:
+        old_password: {type: string, format: password}
+        new_password: {type: string, format: password}
+    User:
+      type: object
+      properties:
+        user_id: {type: string}
+        email: {type: string}
+        full_name: {type: string}
+        phone: {type: string}
+        role: {$ref: '#/components/schemas/Role'}
+        status: {$ref: '#/components/schemas/AccountStatus'}
+    UserPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/User'}
+        next_cursor: {type: string, nullable: true}
+    Staff:
+      type: object
+      properties:
+        user_id: {type: string}
+        email: {type: string}
+        full_name: {type: string}
+        phone: {type: string}
+        role: {$ref: '#/components/schemas/Role'}
+        status: {$ref: '#/components/schemas/AccountStatus'}
+        position: {type: string}
+    StaffPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Staff'}
+        next_cursor: {type: string, nullable: true}
+    CreateStaffRequest:
+      type: object
+      required: [email, password, full_name, phone, position]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string, format: password}
+        full_name: {type: string}
+        phone: {type: string}
+        position: {type: string}
+    UpdateStaffRequest:
+      type: object
+      required: [full_name, phone, position]
+      properties:
+        full_name: {type: string}
+        phone: {type: string}
+        position: {type: string}
+    Category:
+      type: object
+      properties:
+        category_id: {type: string}
+        name: {type: string}
+    CategoryPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Category'}
+        next_cursor: {type: string, nullable: true}
+    CategoryRequest:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+    ArticleSummary:
+      type: object
+      properties:
+        article_id: {type: string}
+        title: {type: string}
+        image_url: {type: string, nullable: true}
+        price: {$ref: '#/components/schemas/Money'}
+        price_kind: {type: string, example: FROM}
+        availability: {$ref: '#/components/schemas/Availability'}
+        purchasable: {type: boolean}
+    Sku:
+      type: object
+      properties:
+        sku_id: {type: string}
+        size: {type: string}
+        color: {type: string}
+        price: {$ref: '#/components/schemas/Money'}
+        availability: {$ref: '#/components/schemas/Availability'}
+        available_quantity: {type: integer}
+    ArticleDetail:
+      type: object
+      properties:
+        article_id: {type: string}
+        title: {type: string}
+        description: {type: string}
+        image_url: {type: string, nullable: true}
+        price: {$ref: '#/components/schemas/Money'}
+        availability: {$ref: '#/components/schemas/Availability'}
+        purchasable: {type: boolean}
+        skus:
+          type: array
+          items: {$ref: '#/components/schemas/Sku'}
+        brand: {type: string}
+        category: {$ref: '#/components/schemas/Category'}
+        images:
+          type: array
+          items: {type: string}
+    ArticlePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/ArticleSummary'}
+        next_cursor: {type: string, nullable: true}
+    CatalogPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/ArticleSummary'}
+        next_cursor: {type: string, nullable: true}
+        catalog_revision: {type: string}
+    AdminProduct:
+      type: object
+      properties:
+        article_id: {type: string}
+        title: {type: string}
+        description: {type: string}
+        brand: {type: string}
+        category: {$ref: '#/components/schemas/Category'}
+        price: {$ref: '#/components/schemas/Money'}
+        status: {$ref: '#/components/schemas/ProductStatus'}
+        total_stock: {type: integer}
+        sold_count: {type: integer}
+        revision: {type: string}
+        images:
+          type: array
+          items: {type: string}
+        skus:
+          type: array
+          items: {$ref: '#/components/schemas/Sku'}
+    AdminProductPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AdminProduct'}
+        next_cursor: {type: string, nullable: true}
+    CreateProductRequest:
+      type: object
+      required: [name, description, brand, category_id, price, sizes, colors, stock_per_variant]
+      properties:
+        name: {type: string}
+        description: {type: string}
+        brand: {type: string}
+        category_id: {type: string}
+        price: {type: number, minimum: 0}
+        sizes:
+          type: array
+          items: {type: string}
+        colors:
+          type: array
+          items: {type: string}
+        stock_per_variant: {type: integer, minimum: 0}
+    UpdateProductRequest:
+      type: object
+      required: [name, description, brand, category_id]
+      properties:
+        name: {type: string}
+        description: {type: string}
+        brand: {type: string}
+        category_id: {type: string}
+    ChangePriceRequest:
+      type: object
+      required: [new_price]
+      properties:
+        new_price: {type: number, minimum: 0}
+    ProductImageRequest:
+      type: object
+      required: [url]
+      properties:
+        url: {type: string}
+    ChangeRequest:
+      type: object
+      properties:
+        request_id: {type: string}
+        type:
+          type: string
+          enum: [PRODUCT_ADD, PRODUCT_UPDATE, PRODUCT_REMOVE, PRICE_CHANGE, STOCK_UPDATE, RESTOCK]
+        status: {$ref: '#/components/schemas/RequestStatus'}
+        description: {type: string}
+        article_id: {type: string}
+        requester_id: {type: string}
+        created_at: {type: string, format: date-time}
+        note: {type: string, nullable: true}
+    ChangeRequestPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/ChangeRequest'}
+        next_cursor: {type: string, nullable: true}
+    ReasonRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string}
+    InventoryItem:
+      type: object
+      properties:
+        sku_id: {type: string}
+        article_id: {type: string}
+        title: {type: string}
+        size: {type: string}
+        color: {type: string}
+        stock: {type: integer}
+        revision: {type: string}
+    InventoryPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/InventoryItem'}
+        next_cursor: {type: string, nullable: true}
+    StockUpdateRequest:
+      type: object
+      required: [quantity]
+      properties:
+        quantity: {type: integer, minimum: 0}
+    RestockRequest:
+      type: object
+      required: [quantity, supplier]
+      properties:
+        quantity: {type: integer, minimum: 1}
+        supplier: {type: string}
+    Voucher:
+      type: object
+      properties:
+        voucher_id: {type: string}
+        code: {type: string}
+        type: {type: string, enum: [FIXED, PERCENT]}
+        description: {type: string}
+        min_order_value: {$ref: '#/components/schemas/Money'}
+        expiry_date: {type: string, format: date}
+        remaining_uses: {type: integer}
+        active: {type: boolean}
+        amount:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          nullable: true
+          description: Chỉ có với voucher FIXED
+        percent: {type: integer, nullable: true, description: Chỉ có với voucher PERCENT}
+        max_discount:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          nullable: true
+          description: Mức giảm tối đa, chỉ có với voucher PERCENT
+    VoucherPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Voucher'}
+        next_cursor: {type: string, nullable: true}
+    CreateVoucherRequest:
+      type: object
+      required: [code, type, min_order_value, expiry_date, remaining_uses]
+      properties:
+        code: {type: string, pattern: '^[A-Z0-9_-]{3,32}$'}
+        type: {type: string, enum: [FIXED, PERCENT]}
+        min_order_value: {type: number, minimum: 0}
+        expiry_date: {type: string, format: date}
+        remaining_uses: {type: integer, minimum: 0}
+        amount: {type: number, description: Bắt buộc với FIXED}
+        percent: {type: integer, minimum: 1, maximum: 100, description: Bắt buộc với PERCENT}
+        max_discount: {type: number, description: Bắt buộc với PERCENT, phải dương}
+    UpdateVoucherRequest:
+      type: object
+      description: Chỉ các trường được gửi mới thay đổi.
+      properties:
+        expiry_date: {type: string, format: date}
+        remaining_uses: {type: integer, minimum: 0}
+        active: {type: boolean}
+    CartItem:
+      type: object
+      properties:
+        sku_id: {type: string}
+        article_id: {type: string}
+        title: {type: string}
+        quantity: {type: integer}
+        unit_price: {$ref: '#/components/schemas/Money'}
+        line_total: {$ref: '#/components/schemas/Money'}
+        purchasable: {type: boolean}
+    Cart:
+      type: object
+      properties:
+        cart_id: {type: string}
+        revision: {type: string}
+        lines:
+          type: array
+          items: {$ref: '#/components/schemas/CartItem'}
+        total: {$ref: '#/components/schemas/Money'}
+        currency: {type: string}
+        quote_token: {type: string, nullable: true}
+        quote_expires_at: {type: string, format: date-time, nullable: true}
+    UpdateCartItemRequest:
+      type: object
+      required: [quantity]
+      properties:
+        quantity: {type: integer, minimum: 1, maximum: 99}
+    CheckoutRequest:
+      type: object
+      required: [expected_cart_revision, quote_token, address, payment_method]
+      properties:
+        expected_cart_revision: {type: string}
+        quote_token: {type: string}
+        address: {$ref: '#/components/schemas/Address'}
+        payment_method: {$ref: '#/components/schemas/PaymentMethod'}
+        voucher_code: {type: string}
+    OrderItem:
+      type: object
+      properties:
+        sku_id: {type: string}
+        article_id: {type: string}
+        title: {type: string}
+        unit_price: {$ref: '#/components/schemas/Money'}
+        quantity: {type: integer}
+        line_total: {$ref: '#/components/schemas/Money'}
+    Shipment:
+      type: object
+      properties:
+        tracking_number: {type: string}
+        carrier: {type: string}
+        created_at: {type: string, format: date-time}
+    Order:
+      type: object
+      properties:
+        order_id: {type: string}
+        status: {$ref: '#/components/schemas/OrderStatus'}
+        mode: {type: string, example: DEMO}
+        lines:
+          type: array
+          items: {$ref: '#/components/schemas/OrderItem'}
+        total: {$ref: '#/components/schemas/Money'}
+        payment_status: {$ref: '#/components/schemas/PaymentStatus'}
+        created_at: {type: string, format: date-time}
+        payment_method: {$ref: '#/components/schemas/PaymentMethod'}
+        subtotal: {$ref: '#/components/schemas/Money'}
+        discount: {$ref: '#/components/schemas/Money'}
+        shipping_fee: {$ref: '#/components/schemas/Money'}
+        voucher_code: {type: string, nullable: true}
+        shipping_address: {$ref: '#/components/schemas/Address'}
+        shipment:
+          allOf: [{$ref: '#/components/schemas/Shipment'}]
+          nullable: true
+    OrderPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Order'}
+        next_cursor: {type: string, nullable: true}
+    Reconciliation:
+      type: object
+      properties:
+        checked: {type: integer}
+        confirmed: {type: integer, description: Thu tiền thành công, đơn được xác nhận}
+        failed: {type: integer, description: Thu tiền không thành công, trả lại hàng và voucher}
+        refunded: {type: integer, description: Hoàn tiền đã hoàn tất}
+        restored: {type: integer, description: Hoàn tiền không thành công, đơn trở lại trạng thái đã thanh toán}
+        unresolved: {type: integer, description: Cổng thanh toán chưa trả lời rõ, giữ nguyên chờ lần sau}
+    Refund:
+      type: object
+      properties:
+        refund_id: {type: string}
+        order_id: {type: string}
+        reason: {type: string}
+        status: {$ref: '#/components/schemas/RequestStatus'}
+        note: {type: string, nullable: true}
+        amount: {$ref: '#/components/schemas/Money'}
+        created_at: {type: string, format: date-time}
+    RefundPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Refund'}
+        next_cursor: {type: string, nullable: true}
+    ApproveRefundRequest:
+      type: object
+      properties:
+        note: {type: string}
+    SalesReport:
+      type: object
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        total_orders: {type: integer}
+        delivered_orders: {type: integer}
+        cancelled_orders: {type: integer}
+        revenue: {$ref: '#/components/schemas/Money'}
+        refunded_amount: {$ref: '#/components/schemas/Money'}
+        best_sellers:
+          type: array
+          items:
+            type: object
+            properties:
+              article_id: {type: string}
+              title: {type: string}
+              quantity: {type: integer}
+        low_stock:
+          type: array
+          items: {$ref: '#/components/schemas/InventoryItem'}
+    EventType:
+      type: string
+      description: Client chỉ được gửi IMPRESSION, CLICK và VIEW.
+      enum: [IMPRESSION, CLICK, VIEW, FAVORITE, ADD_TO_CART, REMOVE_FROM_CART, PURCHASE]
+    TrackEventRequest:
+      type: object
+      required: [event_id, type, article_id, occurred_at]
+      properties:
+        event_id: {type: string, format: uuid}
+        type: {$ref: '#/components/schemas/EventType'}
+        article_id: {type: string}
+        recommendation_request_id:
+          type: string
+          description: request_id của kết quả gợi ý đã hiển thị sản phẩm này, nếu có
+        occurred_at:
+          type: string
+          format: date-time
+          description: Không quá 5 phút sau giờ máy chủ và không cũ hơn 7 ngày
+        dwell_ms: {type: integer, format: int64, minimum: 0, maximum: 86400000, description: Chỉ dùng cho VIEW}
+    TrackEventBatchRequest:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {$ref: '#/components/schemas/TrackEventRequest'}
+    EventResult:
+      type: object
+      properties:
+        event_id: {type: string}
+        status: {type: string, enum: [ACCEPTED, DUPLICATE, REJECTED]}
+        code:
+          type: string
+          nullable: true
+          description: >-
+            Lý do từ chối, ví dụ INVALID_EVENT_ID, INVALID_EVENT_TYPE, EVENT_TYPE_NOT_ALLOWED, UNKNOWN_PRODUCT,
+            INVALID_TIMESTAMP, INVALID_DWELL_TIME, UNKNOWN_RECOMMENDATION, EVENT_ID_CONFLICT.
+    EventBatch:
+      type: object
+      properties:
+        results:
+          type: array
+          items: {$ref: '#/components/schemas/EventResult'}
+        accepted: {type: integer}
+        duplicates: {type: integer}
+        rejected: {type: integer}
+    Recommendation:
+      type: object
+      properties:
+        request_id:
+          type: string
+          description: Gửi kèm trong sự kiện IMPRESSION/CLICK/VIEW của các sản phẩm trong kết quả này
+        placement: {type: string, enum: [HOME, RELATED, PERSONALIZED, CART]}
+        model_version: {type: string, example: rules-1.0}
+        fallback: {type: boolean, description: true khi thành phần gợi ý lỗi, trả kết quả không dùng được hoặc tự báo dùng phương án dự phòng}
+        fallback_reason:
+          type: string
+          nullable: true
+          description: Ví dụ TIMEOUT, UNAVAILABLE, INVALID_RESPONSE, INCOMPATIBLE_VERSION, EMPTY_RESULT, CIRCUIT_OPEN
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              article: {$ref: '#/components/schemas/ArticleSummary'}
+              reason_code:
+                type: string
+                example: SIMILAR_CATEGORY
+                description: POPULAR, BOUGHT_TOGETHER, SIMILAR_CATEGORY, SAME_BRAND, MATCHES_INTEREST hoặc mã của thành phần gợi ý

@@ -45,6 +45,20 @@ public class PercentVoucher extends Voucher {
   }
 
   /**
+   * Trả tỷ lệ phần trăm giảm.
+   */
+  public int getPercent() {
+    return percent;
+  }
+
+  /**
+   * Trả mức giảm tối đa.
+   */
+  public Money getMaxDiscount() {
+    return maxDiscount;
+  }
+
+  /**
    * Tạo mô tả tỷ lệ và mức giảm tối đa.
    */
   @Override

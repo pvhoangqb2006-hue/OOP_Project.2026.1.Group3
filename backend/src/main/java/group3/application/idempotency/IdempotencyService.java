@@ -53,13 +53,15 @@ public final class IdempotencyService {
   /**
    * Thay bản chụp kết quả đã lưu sau khi thao tác bên ngoài hoàn tất, giữ nguyên dấu vân tay và hạn.
    */
-  public <T extends Serializable> void complete(
-      String owner, String operation, String key, T result) {
-    String id = Fingerprint.of(owner, operation, key);
+  public <T extends Serializable> void complete(String id, T result) {
     OperationReceipt existing = receipts.getById(id);
     receipts.save(
         new OperationReceipt(
             id, existing.fingerprint(), transactions.snapshot(result), existing.expiresAt()));
+  }
+
+  public String receiptId(String owner, String operation, String key) {
+    return Fingerprint.of(owner, operation, key);
   }
 
   /**
@@ -70,7 +72,7 @@ public final class IdempotencyService {
       String owner, String operation, String key, String fingerprint, Supplier<T> action) {
     Guard.notBlank(key, "Idempotency-Key");
     if (key.length() > 128) throw new ValidationException("INVALID_IDEMPOTENCY_KEY");
-    String id = Fingerprint.of(owner, operation, key);
+    String id = receiptId(owner, operation, key);
     OperationReceipt existing = receipts.findById(id).orElse(null);
     // Cùng khóa chỉ được phát lại khi nội dung giống hệt và kết quả chưa hết hạn.
     if (existing != null) {
