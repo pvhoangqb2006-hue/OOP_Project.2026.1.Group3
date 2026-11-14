@@ -30,6 +30,10 @@ public class RefundRequest extends BaseEntity {
   private String reviewerId;
   // Ghi chú hoặc lý do xử lý.
   private String note;
+  // ID quản lý đang duyệt trong lúc chờ cổng thanh toán trả kết quả hoàn tiền.
+  private String pendingReviewerId;
+  // Ghi chú duyệt được giữ tạm cho tới khi hoàn tiền xong.
+  private String pendingNote;
 
   /**
    * Chỉ tạo yêu cầu cho đơn đã giao và bắt buộc khách hàng cung cấp lý do.
@@ -131,5 +135,37 @@ public class RefundRequest extends BaseEntity {
    */
   public String getNote() {
     return note;
+  }
+
+  /**
+   * Ghi lại người duyệt và ghi chú khi bắt đầu hoàn tiền để bộ đối soát có thể hoàn tất nếu kết quả bị mất.
+   */
+  public void beginApproval(String reviewerId, String approvalNote) {
+    checkPending();
+    pendingReviewerId = Guard.notBlank(reviewerId, "Reviewer");
+    pendingNote = approvalNote;
+  }
+
+  /**
+   * Bỏ thông tin duyệt tạm khi cổng thanh toán từ chối chắc chắn.
+   */
+  public void cancelApproval() {
+    pendingReviewerId = null;
+    pendingNote = null;
+  }
+
+  /**
+   * Hoàn tất duyệt bằng người duyệt và ghi chú đã giữ tạm.
+   */
+  public void completeApproval() {
+    approveById(Guard.notBlank(pendingReviewerId, "Reviewer"), pendingNote);
+    cancelApproval();
+  }
+
+  /**
+   * Trả ID quản lý đang duyệt, null nếu chưa bắt đầu hoàn tiền.
+   */
+  public String getPendingReviewerId() {
+    return pendingReviewerId;
   }
 }

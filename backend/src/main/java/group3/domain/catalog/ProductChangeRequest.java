@@ -146,6 +146,10 @@ public class ProductChangeRequest extends ChangeRequest {
     }
   }
 
+  public Category getNewCategory() {
+    return newCategory;
+  }
+
   /**
    * Nếu yêu cầu thêm bị từ chối thì đánh dấu sản phẩm mới là REJECTED.
    */

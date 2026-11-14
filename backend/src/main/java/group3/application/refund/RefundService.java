@@ -14,6 +14,8 @@ import group3.shared.exception.ConflictException;
 import group3.shared.exception.NotFoundException;
 import group3.shared.exception.PaymentDeclinedException;
 import group3.shared.money.Money;
+import java.time.Clock;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -31,6 +33,20 @@ public final class RefundService {
   private final UnitOfWork tx;
   // Chính sách xác thực và kiểm tra quyền người thao tác.
   private final AccessPolicy access;
+  // Nguồn thời gian ghi thời điểm bắt đầu hoàn tiền để đối soát.
+  private final Clock clock;
+
+  /**
+   * Nhận các thành phần phụ thuộc và dùng đồng hồ UTC của hệ thống.
+   */
+  public RefundService(
+      Repository<RefundRequest> refunds,
+      Repository<Order> orders,
+      PaymentGateway gateway,
+      UnitOfWork tx,
+      AccessPolicy access) {
+    this(refunds, orders, gateway, tx, access, Clock.systemUTC());
+  }
 
   /**
    * Nhận và lưu các thành phần phụ thuộc qua constructor để sử dụng trong các phương thức của lớp.
@@ -40,12 +56,14 @@ public final class RefundService {
       Repository<Order> orders,
       PaymentGateway gateway,
       UnitOfWork tx,
-      AccessPolicy access) {
+      AccessPolicy access,
+      Clock clock) {
     this.refunds = refunds;
     this.orders = orders;
     this.gateway = gateway;
     this.tx = tx;
     this.access = access;
+    this.clock = clock;
   }
 
   /**
@@ -67,6 +85,20 @@ public final class RefundService {
   }
 
   /**
+   * Cho khách hàng xem các yêu cầu hoàn tiền của chính mình, mới nhất trước.
+   */
+  public List<RefundRequest> viewMyRefundRequests() {
+    return tx.read(
+        () -> {
+          Customer customer = access.customer();
+          return refunds.findAll().stream()
+              .filter(r -> r.getOrder().belongsTo(customer))
+              .sorted(Comparator.comparing(RefundRequest::getCreatedAt).reversed())
+              .toList();
+        });
+  }
+
+  /**
    * Cho quản lý xem toàn bộ yêu cầu hoàn tiền.
    */
   public List<RefundRequest> viewRefundRequests() {
@@ -82,16 +114,14 @@ public final class RefundService {
    */
   public void approveRefund(String id, String note) {
     /**
-     * Dữ liệu hoàn tiền cùng người duyệt, chuyển qua ranh giới giao dịch.
+     * Dữ liệu hoàn tiền chuyển qua ranh giới giao dịch.
      *
      * @param orderId ID đơn hàng.
      * @param transaction Mã giao dịch gốc cần hoàn.
      * @param amount Số tiền thập phân chính xác.
      * @param online Có cần gọi cổng hoàn tiền trực tuyến hay không.
-     * @param reviewer ID quản lý phê duyệt.
      */
-    record Command(
-        String orderId, String transaction, Money amount, boolean online, String reviewer) {}
+    record Command(String orderId, String transaction, Money amount, boolean online) {}
     Command command =
         tx.write(
             () -> {
@@ -99,21 +129,31 @@ public final class RefundService {
               RefundRequest request = refunds.getById(id);
               if (!request.isPending()) throw new ConflictException("REFUND_ALREADY_PROCESSED");
               Order order = request.getOrder();
-              order.beginReversal();
+              order.beginReversal(clock.instant());
+              // Giữ người duyệt và ghi chú để bộ đối soát hoàn tất được nếu mất kết quả từ cổng thanh toán.
+              request.beginApproval(manager.getId(), note);
               orders.save(order);
+              refunds.save(request);
               return new Command(
                   order.getId(),
                   order.getPayment().getTransactionId(),
                   order.getTotal(),
-                  order.getPayment().getMethod().isOnline(),
-                  manager.getId());
+                  order.getPayment().getMethod().isOnline());
             });
     // Hoàn trực tuyến ngoài giao dịch; COD được ghi nhận hoàn nội bộ trong mô hình demo.
     try {
       if (command.online()) gateway.refund(command.transaction(), command.amount(), "refund:" + id);
     } catch (PaymentDeclinedException e) {
       // Chỉ mở lại trạng thái khi chắc chắn nhà cung cấp chưa thực hiện hoàn tiền.
-      tx.run(() -> orders.getById(command.orderId()).reversalFailed());
+      tx.run(
+          () -> {
+            Order order = orders.getById(command.orderId());
+            order.reversalFailed();
+            orders.save(order);
+            RefundRequest request = refunds.getById(id);
+            request.cancelApproval();
+            refunds.save(request);
+          });
       throw e;
     }
     tx.run(
@@ -122,7 +162,7 @@ public final class RefundService {
           Order order = orders.getById(command.orderId());
           order.getPayment().markRefunded();
           order.refund();
-          request.approveById(command.reviewer(), note);
+          request.completeApproval();
           orders.save(order);
           refunds.save(request);
         });

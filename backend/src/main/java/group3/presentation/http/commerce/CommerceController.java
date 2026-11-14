@@ -8,7 +8,9 @@ import group3.presentation.contract.cart.UpdateCartItemRequest;
 import group3.presentation.contract.common.PageResponse;
 import group3.presentation.contract.order.CheckoutRequest;
 import group3.presentation.contract.order.OrderResponse;
+import group3.shared.crypto.Fingerprint;
 import group3.shared.exception.ValidationException;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -46,9 +49,11 @@ public final class CommerceController {
   @GetMapping("/cart")
   public ResponseEntity<CartResponse> cart() {
     var result = carts.quotedCart();
+    CartResponse body = CartResponse.of(result.cart(), result.quote());
     return ResponseEntity.ok()
-        .eTag("" + result.cart().getRevision())
-        .body(CartResponse.of(result.cart(), result.quote()));
+        .cacheControl(CacheControl.noStore())
+        .eTag(body.revision() + "-" + Fingerprint.of(body.toString()))
+        .body(body);
   }
 
   /**
@@ -60,7 +65,7 @@ public final class CommerceController {
       @RequestBody UpdateCartItemRequest input,
       @RequestHeader("If-Match") String revision,
       @RequestHeader("Idempotency-Key") String key) {
-    Cart cart = carts.setQuantity(skuId, input.quantity(), revision(revision), key);
+    Cart cart = carts.setQuantity(skuId, input.quantity(), cartRevision(revision), key);
     return ResponseEntity.ok().eTag("" + cart.getRevision()).body(CartResponse.of(cart, null));
   }
 
@@ -72,7 +77,7 @@ public final class CommerceController {
       @PathVariable String skuId,
       @RequestHeader("If-Match") String revision,
       @RequestHeader("Idempotency-Key") String key) {
-    Cart cart = carts.removeFromCart(skuId, revision(revision), key);
+    Cart cart = carts.removeFromCart(skuId, cartRevision(revision), key);
     return ResponseEntity.ok().eTag("" + cart.getRevision()).body(CartResponse.of(cart, null));
   }
 
@@ -97,11 +102,15 @@ public final class CommerceController {
   }
 
   /**
-   * Trả danh sách đơn của khách hàng; nextCursor hiện là null vì endpoint chưa phân trang.
+   * Trả một trang đơn của khách hàng, mới nhất trước; dùng next_cursor để lấy trang tiếp theo.
    */
   @GetMapping("/orders")
-  public PageResponse<OrderResponse> orders() {
-    return new PageResponse<>(orders.viewOrders().stream().map(OrderResponse::of).toList(), null);
+  public PageResponse<OrderResponse> orders(
+      @RequestParam(defaultValue = "20") int limit,
+      @RequestParam(required = false) String cursor) {
+    var page = orders.viewOrders(cursor, limit);
+    return new PageResponse<>(
+        page.items().stream().map(OrderResponse::of).toList(), page.nextCursor());
   }
 
   /**
@@ -109,6 +118,15 @@ public final class CommerceController {
    */
   @GetMapping("/orders/{id}")
   public OrderResponse order(@PathVariable String id) {
+    return OrderResponse.of(orders.viewOrderDetails(id));
+  }
+
+  /**
+   * Thanh toán lại đơn trả trước đang chờ hoặc vừa bị từ chối, trong thời hạn báo giá; trả đơn sau khi xử lý.
+   */
+  @PostMapping("/orders/{id}/payment")
+  public OrderResponse pay(@PathVariable String id) {
+    orders.processPayment(id);
     return OrderResponse.of(orders.viewOrderDetails(id));
   }
 
@@ -133,5 +151,12 @@ public final class CommerceController {
     } catch (NumberFormatException e) {
       throw new ValidationException("INVALID_REVISION");
     }
+  }
+
+  private long cartRevision(String value) {
+    if (value.matches("\"[0-9]+-[0-9a-f]{64}\"")) {
+      return revision(value.substring(1, value.indexOf('-')));
+    }
+    return revision(value);
   }
 }

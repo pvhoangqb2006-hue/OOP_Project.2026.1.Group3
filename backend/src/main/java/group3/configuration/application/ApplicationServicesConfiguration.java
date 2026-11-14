@@ -9,15 +9,24 @@ import group3.application.catalog.ProductManagementService;
 import group3.application.idempotency.IdempotencyService;
 import group3.application.inventory.InventoryService;
 import group3.application.order.OrderService;
+import group3.application.order.PaymentReconciliationService;
 import group3.application.port.payment.PaymentGateway;
 import group3.application.port.persistence.Repository;
 import group3.application.port.persistence.UnitOfWork;
+import group3.application.port.recommendation.RecommendationProvider;
 import group3.application.port.security.CredentialHasher;
 import group3.application.port.security.CurrentIdentity;
+import group3.application.port.security.CurrentProfile;
 import group3.application.port.shipping.ShippingProvider;
+import group3.application.profile.ProfileService;
+import group3.application.profile.ShopperContext;
+import group3.application.promotion.VoucherService;
+import group3.application.recommendation.RecommendationService;
 import group3.application.refund.RefundService;
 import group3.application.report.ReportService;
 import group3.application.security.AccessPolicy;
+import group3.application.tracking.TrackingService;
+import group3.application.wishlist.WishlistService;
 import group3.domain.account.User;
 import group3.domain.approval.ChangeRequest;
 import group3.domain.cart.PriceQuote;
@@ -25,9 +34,16 @@ import group3.domain.catalog.Category;
 import group3.domain.catalog.Product;
 import group3.domain.idempotency.OperationReceipt;
 import group3.domain.order.Order;
+import group3.domain.profile.VisitorProfile;
 import group3.domain.promotion.Voucher;
+import group3.domain.recommendation.RecommendationRecord;
 import group3.domain.refund.RefundRequest;
+import group3.domain.tracking.BehaviorProfile;
+import group3.domain.tracking.InteractionEvent;
+import group3.domain.wishlist.Wishlist;
 import java.time.Clock;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -53,6 +69,49 @@ public class ApplicationServicesConfiguration {
   @Bean
   AccessPolicy accessPolicy(CurrentIdentity identity, Repository<User> users) {
     return new AccessPolicy(identity, users);
+  }
+
+  /**
+   * Đăng ký bean ShopperContext xác định khách hàng hoặc hồ sơ ẩn danh của yêu cầu.
+   */
+  @Bean
+  ShopperContext shopperContext(
+      CurrentIdentity identity,
+      CurrentProfile profile,
+      AccessPolicy access,
+      Repository<VisitorProfile> profiles,
+      Clock clock) {
+    return new ShopperContext(identity, profile, access, profiles, clock);
+  }
+
+  /**
+   * Đăng ký bean ProfileService quản lý hồ sơ ẩn danh và gộp dữ liệu khi đăng nhập.
+   */
+  @Bean
+  ProfileService profileService(
+      Repository<VisitorProfile> profiles,
+      Repository<Wishlist> wishlists,
+      Repository<BehaviorProfile> behaviors,
+      Repository<User> users,
+      UnitOfWork tx,
+      AccessPolicy access,
+      Clock clock) {
+    return new ProfileService(profiles, wishlists, behaviors, users, tx, access, clock);
+  }
+
+  /**
+   * Đăng ký bean TrackingService ghi sự kiện hành vi và cập nhật hồ sơ hành vi.
+   */
+  @Bean
+  TrackingService trackingService(
+      Repository<InteractionEvent> events,
+      Repository<BehaviorProfile> behaviors,
+      Repository<Product> products,
+      Repository<RecommendationRecord> recommendations,
+      UnitOfWork tx,
+      ShopperContext shoppers,
+      Clock clock) {
+    return new TrackingService(events, behaviors, products, recommendations, tx, shoppers, clock);
   }
 
   /**
@@ -103,11 +162,54 @@ public class ApplicationServicesConfiguration {
       Repository<User> users,
       Repository<Product> products,
       Repository<PriceQuote> quotes,
+      Repository<VisitorProfile> profiles,
       UnitOfWork tx,
-      AccessPolicy access,
+      ShopperContext shoppers,
       IdempotencyService idempotency,
+      TrackingService tracking,
       Clock clock) {
-    return new CartService(users, products, quotes, tx, access, idempotency, clock);
+    return new CartService(
+        users, products, quotes, profiles, tx, shoppers, idempotency, tracking, clock);
+  }
+
+  /**
+   * Đăng ký bean WishlistService cho danh sách yêu thích.
+   */
+  @Bean
+  WishlistService wishlistService(
+      Repository<Wishlist> wishlists,
+      Repository<Product> products,
+      UnitOfWork tx,
+      ShopperContext shoppers,
+      TrackingService tracking,
+      Clock clock) {
+    return new WishlistService(wishlists, products, tx, shoppers, tracking, clock);
+  }
+
+  /**
+   * Đăng ký bean VoucherService cho quản lý voucher.
+   */
+  @Bean
+  VoucherService voucherService(
+      Repository<Voucher> vouchers, UnitOfWork tx, AccessPolicy access, Clock clock) {
+    return new VoucherService(vouchers, tx, access, clock);
+  }
+
+  /**
+   * Đăng ký bean RecommendationService với thành phần gợi ý được chọn theo cấu hình.
+   */
+  @Bean
+  RecommendationService recommendationService(
+      Repository<Product> products,
+      Repository<Order> orders,
+      Repository<BehaviorProfile> behaviors,
+      Repository<RecommendationRecord> records,
+      UnitOfWork tx,
+      ShopperContext shoppers,
+      RecommendationProvider provider,
+      Clock clock) {
+    return new RecommendationService(
+        products, orders, behaviors, records, tx, shoppers, provider, clock);
   }
 
   /**
@@ -142,9 +244,10 @@ public class ApplicationServicesConfiguration {
   ApprovalService approvalService(
       Repository<ChangeRequest> changes,
       Repository<Product> products,
+      Repository<Category> categories,
       UnitOfWork tx,
       AccessPolicy access) {
-    return new ApprovalService(changes, products, tx, access);
+    return new ApprovalService(changes, products, categories, tx, access);
   }
 
   /**
@@ -160,9 +263,27 @@ public class ApplicationServicesConfiguration {
       IdempotencyService idempotency,
       PaymentGateway gateway,
       ShippingProvider shipping,
+      TrackingService tracking,
       Clock clock) {
     return new OrderService(
-        orders, vouchers, quotes, tx, access, idempotency, gateway, shipping, clock);
+        orders, vouchers, quotes, tx, access, idempotency, gateway, shipping, tracking, clock);
+  }
+
+  /**
+   * Đăng ký bean PaymentReconciliationService; thời gian chờ đối soát lấy từ cấu hình.
+   */
+  @Bean
+  PaymentReconciliationService paymentReconciliationService(
+      Repository<Order> orders,
+      Repository<RefundRequest> refunds,
+      PaymentGateway gateway,
+      UnitOfWork tx,
+      AccessPolicy access,
+      OrderService orderService,
+      Clock clock,
+      @Value("${fashion.reconciliation.grace-period-ms:120000}") long graceMillis) {
+    return new PaymentReconciliationService(
+        orders, refunds, gateway, tx, access, orderService, clock, Duration.ofMillis(graceMillis));
   }
 
   /**
@@ -174,8 +295,9 @@ public class ApplicationServicesConfiguration {
       Repository<Order> orders,
       PaymentGateway gateway,
       UnitOfWork tx,
-      AccessPolicy access) {
-    return new RefundService(refunds, orders, gateway, tx, access);
+      AccessPolicy access,
+      Clock clock) {
+    return new RefundService(refunds, orders, gateway, tx, access, clock);
   }
 
   /**

@@ -126,6 +126,29 @@ public class Cart extends BaseEntity {
   }
 
   /**
+   * Gộp các dòng của giỏ khác vào giỏ này khi khách đăng nhập. Số lượng được cộng dồn nhưng không vượt giới
+   * hạn mua và tồn kho; dòng của sản phẩm đã ngừng bán bị bỏ qua. Trả số dòng đã gộp được.
+   */
+  public int mergeFrom(Cart other) {
+    Guard.notNull(other, "Giỏ hàng");
+    int merged = 0;
+    for (CartItem incoming : other.items) {
+      ProductVariant variant = incoming.getVariant();
+      if (!variant.getProduct().isOnSale()) continue;
+      CartItem existing = find(variant);
+      int current = existing == null ? 0 : existing.getQuantity();
+      int wanted = (int) Math.min((long) current + incoming.getQuantity(), MAX_QUANTITY);
+      int target = Math.min(wanted, variant.getStock());
+      if (target <= current) continue;
+      if (existing == null) items.add(new CartItem(variant, target));
+      else existing.setQuantity(target);
+      merged++;
+    }
+    if (merged > 0) revision++;
+    return merged;
+  }
+
+  /**
    * Giới hạn tối đa 99 chiếc cho mỗi biến thể và kiểm tra biến thể có thể bán đủ số lượng.
    */
   private void checkQuantity(ProductVariant variant, int quantity) {
