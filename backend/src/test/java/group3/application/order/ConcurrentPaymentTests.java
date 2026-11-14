@@ -64,6 +64,9 @@ class ConcurrentPaymentTests {
       // This returns while the gateway is blocked, proving no unit-of-work lock spans the external
       // call.
       assertInstanceOf(ConflictException.class, second.get(3, TimeUnit.SECONDS));
+      var duplicateCheckout = assertThrows(ConflictException.class,
+          () -> f.place(service, PaymentMethod.CARD, "new-checkout", null));
+      assertEquals("OPERATION_IN_PROGRESS", duplicateCheckout.getMessage());
       release.countDown();
       assertTrue(first.get(5, TimeUnit.SECONDS));
       assertEquals(1, charges.get());

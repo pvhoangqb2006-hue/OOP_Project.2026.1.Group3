@@ -10,10 +10,14 @@ import group3.domain.catalog.ProductSort;
 import group3.domain.catalog.ProductVariant;
 import group3.domain.order.Order;
 import group3.domain.order.OrderItem;
+import group3.shared.exception.ConflictException;
 import group3.shared.exception.NotFoundException;
+import group3.shared.exception.ValidationException;
 import group3.shared.text.TextUtil;
 import group3.shared.validation.Guard;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -231,53 +235,69 @@ public class CatalogService {
   public record Page(java.util.List<Product> items, String nextCursor, String catalogRevision) {}
 
   /**
-   * Phân trang theo ID với giới hạn 1–50; con trỏ gắn revision, danh mục và kích thước trang để phát hiện dữ
-   * liệu cũ.
+   * Phân trang danh sách đang bán, chỉ lọc theo danh mục; giữ cho các client đang dùng API cũ.
    */
   public Page page(String cursor, int limit, String category) {
+    return page(CatalogQuery.byCategory(category), cursor, limit);
+  }
+
+  /**
+   * Tìm, lọc, sắp xếp rồi phân trang danh sách đang bán với giới hạn 1–50. Con trỏ gắn revision catalog, dấu
+   * vân tay truy vấn và vị trí đã đọc; catalog hoặc truy vấn thay đổi thì con trỏ cũ hết hiệu lực.
+   */
+  public Page page(CatalogQuery query, String cursor, int limit) {
     return tx.read(
         () -> {
-          if (limit < 1 || limit > 50) throw new group3.shared.exception.ValidationException("INVALID_LIMIT");
+          if (limit < 1 || limit > 50) throw new ValidationException("INVALID_LIMIT");
+          CatalogQuery criteria = query == null ? CatalogQuery.all() : query;
           long revision = tx.catalogRevision();
-          String last = "";
-          String filter = group3.shared.crypto.Fingerprint.of(category, "" + limit);
-          // Con trỏ Base64 chứa revision | dấu vân tay bộ lọc | ID cuối trang trước.
-          if (cursor != null) {
-            try {
-              if (cursor.length() > 1024) throw new IllegalArgumentException();
-              String[] parts =
-                  new String(
-                          java.util.Base64.getUrlDecoder().decode(cursor),
-                          java.nio.charset.StandardCharsets.UTF_8)
-                      .split("[|]", -1);
-              if (parts.length != 3 || !parts[0].equals("" + revision) || !parts[1].equals(filter))
-                throw new group3.shared.exception.ConflictException("CURSOR_EXPIRED");
-              last = parts[2];
-            } catch (IllegalArgumentException e) {
-              throw new group3.shared.exception.ValidationException("INVALID_CURSOR");
-            }
-          }
-          final String after = last;
-          // Lấy dư một phần tử để biết có trang tiếp mà không cần đếm toàn bộ danh sách.
-          java.util.List<Product> candidates =
+          String filter = criteria.fingerprint(limit);
+          int offset = cursor == null ? 0 : decodeCursor(cursor, revision, filter);
+          List<Product> matched =
               products.findAll().stream()
                   .filter(Product::isOnSale)
-                  .filter(p -> category == null || p.getCategory().getId().equals(category))
-                  .filter(p -> p.getId().compareTo(after) > 0)
-                  .sorted(java.util.Comparator.comparing(Product::getId))
-                  .limit(limit + 1L)
+                  .filter(criteria::matches)
+                  .sorted(criteria.comparator())
                   .toList();
-          java.util.List<Product> selected = candidates.stream().limit(limit).toList();
-          String next = null;
-          if (candidates.size() > limit)
-            next =
-                java.util.Base64.getUrlEncoder()
-                    .withoutPadding()
-                    .encodeToString(
-                        (revision + "|" + filter + "|" + selected.getLast().getId())
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+          List<Product> selected = matched.stream().skip(offset).limit(limit).toList();
+          int end = offset + selected.size();
+          String next = end < matched.size() ? encodeCursor(revision, filter, end) : null;
           return new Page(selected, next, "" + revision);
         });
+  }
+
+  /**
+   * Tạo con trỏ Base64 gồm revision | dấu vân tay truy vấn | số sản phẩm đã đọc.
+   */
+  private static String encodeCursor(long revision, String filter, int offset) {
+    return Base64.getUrlEncoder()
+        .withoutPadding()
+        .encodeToString(
+            (revision + "|" + filter + "|" + offset).getBytes(StandardCharsets.UTF_8));
+  }
+
+  /**
+   * Giải mã con trỏ; báo INVALID_CURSOR khi sai định dạng và CURSOR_EXPIRED khi catalog hoặc truy vấn đã đổi.
+   */
+  private static int decodeCursor(String cursor, long revision, String filter) {
+    String[] parts;
+    try {
+      if (cursor.length() > 1024) throw new IllegalArgumentException();
+      parts =
+          new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8)
+              .split("[|]", -1);
+    } catch (IllegalArgumentException e) {
+      throw new ValidationException("INVALID_CURSOR");
+    }
+    if (parts.length != 3 || !parts[0].equals("" + revision) || !parts[1].equals(filter))
+      throw new ConflictException("CURSOR_EXPIRED");
+    try {
+      int offset = Integer.parseInt(parts[2]);
+      if (offset < 0) throw new NumberFormatException();
+      return offset;
+    } catch (NumberFormatException e) {
+      throw new ValidationException("INVALID_CURSOR");
+    }
   }
 
   /**

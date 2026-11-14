@@ -8,6 +8,21 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Giao thức ETag/If-Match và kiểm tra revision của API giỏ hàng. */
 class CartHttpTests extends HttpTestSupport {
   @Test
+  void revalidatingCartReturnsANewQuoteEvenWhenRevisionIsUnchanged() throws Exception {
+    Client client = new Client();
+    client.registerAndLogin();
+    var first = client.send("GET", "/api/v1/cart", null);
+    String etag = first.headers().firstValue("ETag").orElseThrow();
+    var refreshed = client.send("GET", "/api/v1/cart", null, Map.of("If-None-Match", etag));
+    assertEquals(200, refreshed.statusCode());
+    assertNotEquals(etag, refreshed.headers().firstValue("ETag").orElseThrow());
+    assertTrue(refreshed.headers().firstValue("Cache-Control").orElseThrow().contains("no-store"));
+    assertEquals(json.readTree(first.body()).get("revision"), json.readTree(refreshed.body()).get("revision"));
+    assertNotEquals(
+        json.readTree(first.body()).get("quote_token"), json.readTree(refreshed.body()).get("quote_token"));
+  }
+
+  @Test
   void etagProtectsCartAndMalformedQuotesCannotBeUsedAsRevision() throws Exception {
     String article = seedProduct();
     String sku = tx.read(() -> products.getById(article).getVariants().getFirst().getId());

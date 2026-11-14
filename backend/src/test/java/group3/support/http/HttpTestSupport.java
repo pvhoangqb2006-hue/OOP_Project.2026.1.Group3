@@ -17,11 +17,13 @@ import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import static org.junit.jupiter.api.Assertions.*;
@@ -77,10 +79,37 @@ public abstract class HttpTestSupport {
       return send(method, path, body, Map.of());
     }
 
-    public void bootstrap() throws Exception {
+    /** Gọi bootstrap phiên, lưu token CSRF và trả nội dung phản hồi để test kiểm tra thêm. */
+    public JsonNode bootstrap() throws Exception {
       var response = send("POST", "/api/v1/session", Map.of());
       assertEquals(200, response.statusCode(), response.body());
+      JsonNode body = json.readTree(response.body());
+      csrf = body.get("csrf_token").asString();
+      return body;
+    }
+
+    /** Đăng nhập bằng email và mật khẩu cho trước; chỉ đổi token CSRF khi đăng nhập thành công. */
+    public HttpResponse<String> login(String email, String secret) throws Exception {
+      bootstrap();
+      var response = send("POST", "/api/v1/auth/login", Map.of("email", email, "password", secret));
+      if (response.statusCode() == 200)
+        csrf = json.readTree(response.body()).get("csrf_token").asString();
+      return response;
+    }
+
+    /** Đăng xuất rồi dùng token CSRF của phiên ẩn danh mới. */
+    public void logout() throws Exception {
+      var response = send("POST", "/api/v1/auth/logout", Map.of());
+      assertEquals(200, response.statusCode(), response.body());
       csrf = json.readTree(response.body()).get("csrf_token").asString();
+    }
+
+    /** Đọc giá trị cookie client đang giữ. */
+    public Optional<String> cookie(String name) {
+      return cookies.getCookieStore().getCookies().stream()
+          .filter(c -> c.getName().equals(name))
+          .map(java.net.HttpCookie::getValue)
+          .findFirst();
     }
 
     public void registerAndLogin() throws Exception {
@@ -119,6 +148,16 @@ public abstract class HttpTestSupport {
               .getValue();
       assertNotEquals(before, after);
     }
+  }
+
+  /** Tạo quản lý với email ngẫu nhiên và mật khẩu kiểm thử chung, trả email để đăng nhập. */
+  protected String seedManager() {
+    String email = UUID.randomUUID() + "@example.test";
+    tx.run(
+        () ->
+            users.insert(
+                new Manager(email, encoder.encode(password), "Manager", "0901000001", "Manager")));
+    return email;
   }
 
   protected String seedProduct() {

@@ -13,6 +13,19 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Nhân viên đề xuất; quản lý duyệt/từ chối; danh mục công khai phản ánh quyết định. */
 class ProductApprovalTests {
   @Test
+  void productUpdateCannotBeApprovedIntoADeletedCategory() {
+    var f = new BackendFixture();
+    f.identity.set(f.manager);
+    var category = f.management.addCategory("Alternate");
+    var update = f.management.updateProduct(f.product, "Updated", "", "Brand", category.getId());
+    f.management.deleteCategory(category.getId());
+    var error = assertThrows(ConflictException.class, () -> f.approvals.approve(update.getId()));
+    assertEquals("CATEGORY_CHANGED", error.getMessage());
+    assertEquals(f.category, f.currentProduct().getCategory().getId());
+    assertTrue(f.approvals.pending().stream().anyMatch(request -> request.getId().equals(update.getId())));
+  }
+
+  @Test
   void newProductIsHiddenUntilManagerApprovesThenCanBeUpdatedAndRemoved() {
     var f = new BackendFixture();
     f.identity.set(f.staff);

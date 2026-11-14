@@ -9,10 +9,17 @@ import group3.application.catalog.ProductManagementService;
 import group3.application.idempotency.IdempotencyService;
 import group3.application.inventory.InventoryService;
 import group3.application.order.OrderService;
+import group3.application.order.PaymentReconciliationService;
 import group3.application.port.persistence.Repository;
+import group3.application.profile.ShopperContext;
+import group3.application.promotion.VoucherService;
+import group3.application.recommendation.RecommendationService;
+import group3.application.recommendation.RuleBasedRecommendationProvider;
 import group3.application.refund.RefundService;
 import group3.application.report.ReportService;
 import group3.application.security.AccessPolicy;
+import group3.application.tracking.TrackingService;
+import group3.application.wishlist.WishlistService;
 import group3.domain.account.Manager;
 import group3.domain.account.Role;
 import group3.domain.account.Staff;
@@ -23,10 +30,15 @@ import group3.domain.catalog.Category;
 import group3.domain.catalog.Product;
 import group3.domain.idempotency.OperationReceipt;
 import group3.domain.order.Order;
+import group3.domain.profile.VisitorProfile;
 import group3.domain.promotion.FixedVoucher;
 import group3.domain.promotion.PercentVoucher;
 import group3.domain.promotion.Voucher;
+import group3.domain.recommendation.RecommendationRecord;
 import group3.domain.refund.RefundRequest;
+import group3.domain.tracking.BehaviorProfile;
+import group3.domain.tracking.InteractionEvent;
+import group3.domain.wishlist.Wishlist;
 import group3.infrastructure.payment.SimulatedPaymentGateway;
 import group3.infrastructure.persistence.memory.InMemoryRepository;
 import group3.infrastructure.persistence.memory.InMemoryUnitOfWork;
@@ -61,6 +73,10 @@ public final class ConsoleBackend {
   public final OrderService orders;
   public final RefundService refunds;
   public final ReportService reports;
+  public final VoucherService vouchers;
+  public final WishlistService wishlists;
+  public final RecommendationService recommendations;
+  public final PaymentReconciliationService reconciliation;
   public final SimulatedPaymentGateway gateway = new SimulatedPaymentGateway();
   public final Clock clock;
 
@@ -75,19 +91,34 @@ public final class ConsoleBackend {
     Repository<PriceQuote> quotes = new InMemoryRepository<>(tx, "quotes");
     Repository<OperationReceipt> receipts = new InMemoryRepository<>(tx, "receipts");
     Repository<RefundRequest> refundRows = new InMemoryRepository<>(tx, "refunds");
+    Repository<VisitorProfile> profiles = new InMemoryRepository<>(tx, "profiles");
+    Repository<Wishlist> wishlistRows = new InMemoryRepository<>(tx, "wishlists");
+    Repository<InteractionEvent> events = new InMemoryRepository<>(tx, "events");
+    Repository<BehaviorProfile> behaviors = new InMemoryRepository<>(tx, "behaviors");
+    Repository<RecommendationRecord> records = new InMemoryRepository<>(tx, "recommendations");
     AccessPolicy access = new AccessPolicy(() -> currentUserId, users);
+    // Console không có phiên trình duyệt nên không có hồ sơ ẩn danh.
+    ShopperContext shoppers = new ShopperContext(() -> currentUserId, () -> null, access, profiles, clock);
+    TrackingService tracking =
+        new TrackingService(events, behaviors, productRows, records, tx, shoppers, clock);
     IdempotencyService idempotency = new IdempotencyService(receipts, tx, clock);
     accounts = new AccountService(users, tx, access, passwords);
     userManagement = new UserService(users, tx, access, passwords);
     catalog = new CatalogService(productRows, categories, orderRows, tx, access);
     products = new ProductManagementService(productRows, categories, changes, tx, access);
-    approvals = new ApprovalService(changes, productRows, tx, access);
+    approvals = new ApprovalService(changes, productRows, categories, tx, access);
     inventory = new InventoryService(productRows, changes, tx, access);
-    carts = new CartService(users, productRows, quotes, tx, access, idempotency, clock);
+    carts = new CartService(users, productRows, quotes, profiles, tx, shoppers, idempotency, tracking, clock);
     orders = new OrderService(orderRows, vouchers, quotes, tx, access, idempotency,
-        gateway, new SimulatedShippingProvider(), clock);
-    refunds = new RefundService(refundRows, orderRows, gateway, tx, access);
+        gateway, new SimulatedShippingProvider(), tracking, clock);
+    refunds = new RefundService(refundRows, orderRows, gateway, tx, access, clock);
     reports = new ReportService(orderRows, productRows, tx, access);
+    this.vouchers = new VoucherService(vouchers, tx, access, clock);
+    wishlists = new WishlistService(wishlistRows, productRows, tx, shoppers, tracking, clock);
+    recommendations = new RecommendationService(productRows, orderRows, behaviors, records, tx, shoppers,
+        new RuleBasedRecommendationProvider(), clock);
+    reconciliation = new PaymentReconciliationService(orderRows, refundRows, gateway, tx, access, orders,
+        clock, PaymentReconciliationService.DEFAULT_GRACE_PERIOD);
     seed(vouchers);
   }
 

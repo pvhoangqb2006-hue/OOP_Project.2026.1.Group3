@@ -17,4 +17,20 @@ public interface PaymentGateway {
    * Hoàn tiền cho giao dịch đã có, dùng khóa để chống hoàn lặp.
    */
   void refund(String transactionId, Money amount, String idempotencyKey);
+
+  /**
+   * Tra cứu kết quả lần thu tiền theo khóa; mặc định là chưa xác định để bộ đối soát giữ nguyên trạng thái.
+   * Chỉ trả NOT_FOUND nếu nhà cung cấp xác nhận lần thu này không thể thành công về sau.
+   */
+  default PaymentLookup lookupCharge(String idempotencyKey) {
+    return PaymentLookup.of(PaymentLookup.Outcome.UNKNOWN);
+  }
+
+  /**
+   * Tra cứu kết quả lần hoàn tiền theo khóa; mặc định là chưa xác định.
+   * Chỉ trả NOT_FOUND nếu nhà cung cấp xác nhận lần hoàn này không thể thành công về sau.
+   */
+  default PaymentLookup lookupRefund(String idempotencyKey) {
+    return PaymentLookup.of(PaymentLookup.Outcome.UNKNOWN);
+  }
 }

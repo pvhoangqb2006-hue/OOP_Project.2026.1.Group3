@@ -2,6 +2,7 @@ package group3.domain.promotion;
 
 import group3.domain.common.BaseEntity;
 import group3.shared.exception.BusinessRuleException;
+import group3.shared.exception.ValidationException;
 import group3.shared.money.Money;
 import group3.shared.validation.Guard;
 import java.time.LocalDate;
@@ -21,9 +22,11 @@ public abstract class Voucher extends BaseEntity {
   // Tiền hàng tối thiểu để dùng voucher.
   private final Money minOrderValue;
   // Ngày cuối cùng voucher còn hiệu lực.
-  private final LocalDate expiryDate;
+  private LocalDate expiryDate;
   // Số lượt voucher còn có thể sử dụng.
   private int remainingUses;
+  // Quản lý có thể tạm ngừng voucher mà không xóa khỏi lịch sử đơn hàng.
+  private boolean active = true;
 
   /**
    * Chuẩn hóa mã viết hoa, kiểm tra giá trị tối thiểu, hạn dùng và lượt sử dụng không âm.
@@ -50,6 +53,9 @@ public abstract class Voucher extends BaseEntity {
    * Kiểm tra hạn dùng, lượt còn lại và giá trị đơn tối thiểu; mức giảm cuối cùng không vượt tiền hàng.
    */
   public Money calculateDiscount(Money subtotal, LocalDate today) {
+    if (!active) {
+      throw new BusinessRuleException("VOUCHER_INACTIVE");
+    }
     if (today.isAfter(expiryDate)) {
       throw new BusinessRuleException("Voucher " + code + " đã hết hạn");
     }
@@ -76,6 +82,44 @@ public abstract class Voucher extends BaseEntity {
    */
   public void giveBack() {
     remainingUses++;
+  }
+
+  /**
+   * Đổi ngày hết hạn; không nhận ngày trước hôm nay để tránh tạo voucher đã hết hạn.
+   */
+  public void reschedule(LocalDate newExpiryDate, LocalDate today) {
+    Guard.notNull(newExpiryDate, "Ngày hết hạn");
+    if (newExpiryDate.isBefore(Guard.notNull(today, "Ngày hiện tại")))
+      throw new ValidationException("INVALID_EXPIRY_DATE");
+    expiryDate = newExpiryDate;
+  }
+
+  /**
+   * Đặt lại số lượt còn dùng được, không nhận số âm.
+   */
+  public void changeRemainingUses(int uses) {
+    remainingUses = Guard.notNegative(uses, "Số lượt sử dụng");
+  }
+
+  /**
+   * Tạm ngừng voucher; các đơn đã đặt vẫn giữ mức giảm đã chốt.
+   */
+  public void deactivate() {
+    active = false;
+  }
+
+  /**
+   * Cho phép voucher được áp dụng lại.
+   */
+  public void activate() {
+    active = true;
+  }
+
+  /**
+   * Kiểm tra voucher đang được phép áp dụng.
+   */
+  public boolean isActive() {
+    return active;
   }
 
   /**

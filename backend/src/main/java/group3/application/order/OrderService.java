@@ -6,6 +6,7 @@ import group3.application.port.persistence.Repository;
 import group3.application.port.persistence.UnitOfWork;
 import group3.application.port.shipping.ShippingProvider;
 import group3.application.security.AccessPolicy;
+import group3.application.tracking.TrackingService;
 import group3.domain.account.Address;
 import group3.domain.account.Customer;
 import group3.domain.cart.PriceQuote;
@@ -31,6 +32,7 @@ import java.util.List;
  * ngoài rồi ghi nhận kết quả để kiểm soát thao tác đồng thời.
  */
 public final class OrderService {
+  private static final String CHECKOUT_OPERATION = "order.create";
   // Repository lưu đơn hàng.
   private final Repository<Order> orders;
   // Repository lưu mã giảm giá.
@@ -47,8 +49,18 @@ public final class OrderService {
   private final PaymentGateway gateway;
   // Nhà cung cấp tạo vận đơn.
   private final ShippingProvider shipping;
+  // Dịch vụ ghi sự kiện mua hàng khi đơn được xác nhận.
+  private final TrackingService tracking;
   // Nguồn thời gian được truyền vào để kiểm soát hạn và hỗ trợ kiểm thử.
   private final Clock clock;
+
+  /**
+   * Một trang đơn hàng theo thứ tự mới nhất cùng con trỏ trang tiếp theo.
+   *
+   * @param items Các đơn của trang.
+   * @param nextCursor Con trỏ trang tiếp theo, null nếu đã hết.
+   */
+  public record OrderPage(List<Order> items, String nextCursor) {}
 
   /**
    * Nhận và lưu các thành phần phụ thuộc qua constructor để sử dụng trong các phương thức của lớp.
@@ -62,6 +74,7 @@ public final class OrderService {
       IdempotencyService idempotency,
       PaymentGateway gateway,
       ShippingProvider shipping,
+      TrackingService tracking,
       Clock clock) {
     this.orders = orders;
     this.vouchers = vouchers;
@@ -71,11 +84,12 @@ public final class OrderService {
     this.idempotency = idempotency;
     this.gateway = gateway;
     this.shipping = shipping;
+    this.tracking = tracking;
     this.clock = clock;
   }
 
   /**
-   * Xác minh báo giá và chống tạo đơn trùng; COD giữ hàng/xác nhận ngay, trả trước đi qua processPayment().
+   * Chốt báo giá, giữ hàng và ghi biên nhận trong cùng giao dịch trước khi gọi cổng thanh toán.
    */
   public Order placeOrder(
       String quoteToken,
@@ -104,12 +118,13 @@ public final class OrderService {
               Customer customer = access.customer();
               return idempotency.executeOutcome(
                   customer.getId(),
-                  "order.create",
+                  CHECKOUT_OPERATION,
                   key,
                   fingerprint,
                   () -> {
                     PriceQuote quote = quotes.getById(quoteToken);
                     quote.verify(customer, revision, clock.instant());
+                    requireNoOtherPayment(customer, null);
                     Voucher voucher =
                         voucherCode == null || voucherCode.isBlank()
                             ? null
@@ -121,10 +136,16 @@ public final class OrderService {
                             method,
                             voucher,
                             clock.instant(),
-                            quote.getExpiresAt());
-                    if (!method.isOnline()) {
+                            quote.getExpiresAt(),
+                            method.isOnline()
+                                ? idempotency.receiptId(customer.getId(), CHECKOUT_OPERATION, key)
+                                : null);
+                    if (method.isOnline()) {
+                      order.beginPayment(clock.instant());
+                    } else {
                       order.reserve(clock.instant());
                       order.confirm();
+                      tracking.recordPurchase(order);
                     }
                     orders.insert(order);
                     return order;
@@ -139,13 +160,7 @@ public final class OrderService {
       return result.value();
     }
     if (method.isOnline()) {
-      processPayment(result.value().getId());
-      return tx.write(
-          () -> {
-            Order current = orders.getById(result.value().getId());
-            idempotency.complete(current.getCustomer().getId(), "order.create", key, current);
-            return current;
-          });
+      return charge(paymentCommand(result.value()));
     }
     return result.value();
   }
@@ -168,42 +183,66 @@ public final class OrderService {
     PaymentCommand command =
         tx.write(
             () -> {
-              Order order = own(id);
+              Customer customer = access.customer();
+              Order order = own(id, customer);
               if (order.getPayment().isPaid()) return null;
               if (!order.getPayment().getMethod().isOnline())
                 throw new BusinessRuleException("ONLINE_PAYMENT_REQUIRED");
+              requireNoOtherPayment(customer, id);
               order.beginPayment(clock.instant());
               orders.save(order);
-              return new PaymentCommand(
-                  id,
-                  order.getTotal(),
-                  order.getPayment().getMethod(),
-                  "order:" + id + ":payment:" + order.getPayment().getAttempt());
+              return paymentCommand(order);
             });
-    if (command == null) return true;
+    return command == null || charge(command).getPayment().isPaid();
+  }
+
+  private static PaymentCommand paymentCommand(Order order) {
+    return new PaymentCommand(
+        order.getId(), order.getTotal(), order.getPayment().getMethod(), order.paymentKey());
+  }
+
+  private Order charge(PaymentCommand command) {
     String transactionId;
     try {
       // Gọi nhà cung cấp sau khi giao dịch giữ hàng đã commit để không giữ khóa trong lúc chờ mạng.
       transactionId = gateway.charge(command.amount(), command.method(), command.key());
     } catch (PaymentDeclinedException decline) {
-      tx.run(
-          () -> {
-            Order order = orders.getById(id);
-            order.paymentFailed();
-            orders.save(order);
-          });
-      return false;
+      return tx.write(() -> finishCharge(command, null, false));
     }
     // Kết quả chưa xác định giữ PROCESSING; không tự trả hàng hay thu lại với khóa mới.
     // Chỉ khi có mã giao dịch thành công mới xác nhận đơn trong giao dịch tiếp theo.
-    tx.run(
-        () -> {
-          Order order = orders.getById(id);
-          order.getPayment().markPaid(transactionId);
-          order.confirm();
-          orders.save(order);
-        });
-    return true;
+    return tx.write(() -> finishCharge(command, transactionId, true));
+  }
+
+  private Order finishCharge(PaymentCommand command, String transactionId, boolean paid) {
+    Order order = orders.getById(command.orderId());
+    if (order.getPayment().getStatus() == PaymentStatus.PROCESSING
+        && order.paymentKey().equals(command.key())) {
+      applyChargeResult(order, transactionId, paid);
+    }
+    return order;
+  }
+
+  void applyChargeResult(Order order, String transactionId, boolean paid) {
+    if (paid) {
+      order.getPayment().markPaid(transactionId);
+      order.confirm();
+      tracking.recordPurchase(order);
+    } else {
+      order.paymentFailed();
+    }
+    orders.save(order);
+    if (order.getPayment().getAttempt() == 1 && order.getCheckoutReceiptId() != null) {
+      idempotency.complete(order.getCheckoutReceiptId(), order);
+    }
+  }
+
+  private void requireNoOtherPayment(Customer customer, String orderId) {
+    if (orders.findAll().stream()
+        .anyMatch(order -> !order.getId().equals(orderId)
+            && order.belongsTo(customer) && order.getPayment().getStatus() == PaymentStatus.PROCESSING)) {
+      throw new ConflictException("OPERATION_IN_PROGRESS");
+    }
   }
 
   /**
@@ -217,6 +256,38 @@ public final class OrderService {
               .filter(o -> o.belongsTo(customer))
               .sorted(newestFirst())
               .toList();
+        });
+  }
+
+  /**
+   * Lấy một trang đơn của khách hàng hiện tại, mới nhất trước; con trỏ gắn với kích thước trang.
+   */
+  public OrderPage viewOrders(String cursor, int limit) {
+    return tx.read(
+        () -> {
+          Customer customer = access.customer();
+          return page(
+              orders.findAll().stream().filter(o -> o.belongsTo(customer)).toList(),
+              cursor,
+              limit,
+              "customer:" + customer.getId());
+        });
+  }
+
+  /**
+   * Cho nhân viên xem một trang đơn hàng, có thể lọc theo trạng thái; con trỏ gắn với bộ lọc đã dùng.
+   */
+  public OrderPage viewAllOrders(String cursor, int limit, OrderStatus status) {
+    return tx.read(
+        () -> {
+          access.staff();
+          return page(
+              orders.findAll().stream()
+                  .filter(o -> status == null || o.getStatus() == status)
+                  .toList(),
+              cursor,
+              limit,
+              "staff:" + status);
         });
   }
 
@@ -256,7 +327,7 @@ public final class OrderService {
               if (order.getStatus() == OrderStatus.CANCELLED) return null;
               if (!order.canCancel()) throw new ConflictException("INVALID_ORDER_STATE");
               if (order.getPayment().isPaid()) {
-                order.beginReversal();
+                order.beginReversal(clock.instant());
                 orders.save(order);
                 return new Reversal(order.getPayment().getTransactionId(), order.getTotal());
               }
@@ -335,7 +406,10 @@ public final class OrderService {
    * Lấy đơn của khách hàng hiện tại; trả lỗi không tìm thấy nếu đơn thuộc người khác.
    */
   private Order own(String id) {
-    Customer customer = access.customer();
+    return own(id, access.customer());
+  }
+
+  private Order own(String id, Customer customer) {
     Order order = orders.getById(id);
     if (!order.belongsTo(customer)) throw new NotFoundException("RESOURCE_NOT_FOUND");
     return order;
@@ -349,6 +423,22 @@ public final class OrderService {
         .filter(v -> v.getCode().equalsIgnoreCase(Guard.notBlank(code, "Voucher")))
         .findFirst()
         .orElseThrow(() -> new NotFoundException("VOUCHER_NOT_FOUND"));
+  }
+
+  /**
+   * Phân trang theo vị trí của đơn cuối trang trước (thời điểm tạo, ID) nên đơn mới phát sinh không làm lặp
+   * hoặc bỏ sót đơn ở các trang sau.
+   */
+  private OrderPage page(List<Order> source, String cursor, int limit, String scope) {
+    if (limit < 1 || limit > 50) throw new group3.shared.exception.ValidationException("INVALID_LIMIT");
+    String filter = Fingerprint.of(scope, "" + limit);
+    OrderCursor.Position after = cursor == null ? null : OrderCursor.decode(cursor, filter);
+    List<Order> sorted =
+        source.stream().filter(o -> after == null || after.precedes(o)).sorted(newestFirst()).toList();
+    List<Order> selected = sorted.stream().limit(limit).toList();
+    String next =
+        sorted.size() > limit ? OrderCursor.encode(filter, selected.getLast()) : null;
+    return new OrderPage(selected, next);
   }
 
   /**

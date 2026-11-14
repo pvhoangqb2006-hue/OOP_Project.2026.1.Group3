@@ -5,7 +5,7 @@ import group3.presentation.contract.common.MoneyResponse;
 import java.util.List;
 
 /**
- * Dữ liệu chi tiết sản phẩm, gồm mô tả, ảnh chính, giá, khả năng mua và danh sách các SKU.
+ * Dữ liệu chi tiết sản phẩm, gồm mô tả, thương hiệu, danh mục, ảnh, giá, khả năng mua và danh sách các SKU.
  *
  * @param articleId ID sản phẩm.
  * @param title Tên sản phẩm.
@@ -15,6 +15,9 @@ import java.util.List;
  * @param availability Trạng thái còn hàng để hiển thị.
  * @param purchasable Có thể mua theo trạng thái và tồn kho hiện tại hay không.
  * @param skus Các biến thể bán hàng.
+ * @param brand Thương hiệu.
+ * @param category Danh mục của sản phẩm.
+ * @param images Toàn bộ URL ảnh, ảnh đầu tiên là ảnh chính.
  */
 public record ArticleDetailResponse(
     String articleId,
@@ -24,7 +27,10 @@ public record ArticleDetailResponse(
     MoneyResponse price,
     String availability,
     boolean purchasable,
-    List<SkuResponse> skus) {
+    List<SkuResponse> skus,
+    String brand,
+    CategoryResponse category,
+    List<String> images) {
   /**
    * Ánh xạ sản phẩm và từng SKU, suy ra còn hàng và khả năng mua từ trạng thái/tồn kho.
    */
@@ -47,6 +53,9 @@ public record ArticleDetailResponse(
                         MoneyResponse.of(p.getPrice()),
                         v.isInStock() ? "IN_STOCK" : "OUT_OF_STOCK",
                         v.getStock()))
-            .toList());
+            .toList(),
+        p.getBrand(),
+        CategoryResponse.of(p.getCategory()),
+        p.getImages());
   }
 }
