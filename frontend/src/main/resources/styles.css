@@ -1,0 +1,154 @@
+.root {
+  -fx-font-family: "Avenir Next", "Segoe UI", sans-serif;
+  -fx-background-color: #faf8f5;
+  -fx-text-fill: #25231f;
+}
+
+.page {
+  -fx-background-color: #faf8f5;
+}
+
+.header {
+  -fx-background-color: #faf8f5;
+}
+
+.brand {
+  -fx-font-size: 19px;
+  -fx-font-weight: 900;
+  -fx-letter-spacing: 2px;
+  -fx-text-fill: #28251f;
+}
+
+.muted {
+  -fx-text-fill: #77736c;
+  -fx-font-size: 13px;
+}
+
+.status {
+  -fx-text-fill: #5f5a52;
+  -fx-font-size: 12px;
+}
+
+.text-field {
+  -fx-background-color: #ffffff;
+  -fx-border-color: #e4dfd7;
+  -fx-border-radius: 4px;
+  -fx-background-radius: 4px;
+  -fx-padding: 11px 13px;
+}
+
+.button {
+  -fx-cursor: hand;
+  -fx-padding: 10px 16px;
+  -fx-background-radius: 4px;
+}
+
+.primary-button {
+  -fx-background-color: #28251f;
+  -fx-text-fill: white;
+  -fx-font-weight: bold;
+}
+
+.primary-button:hover {
+  -fx-background-color: #49443b;
+}
+
+.quiet-button {
+  -fx-background-color: #eeeae4;
+  -fx-text-fill: #28251f;
+}
+
+.quiet-button:hover {
+  -fx-background-color: #e3ddd4;
+}
+
+.hero {
+  -fx-background-color: #eee9df;
+  -fx-padding: 35px;
+  -fx-background-radius: 5px;
+}
+
+.eyebrow {
+  -fx-font-size: 11px;
+  -fx-font-weight: bold;
+  -fx-letter-spacing: 1.6px;
+  -fx-text-fill: #82715c;
+}
+
+.hero-title {
+  -fx-font-size: 30px;
+  -fx-font-weight: bold;
+  -fx-text-fill: #28251f;
+}
+
+.section-title {
+  -fx-font-size: 21px;
+  -fx-font-weight: bold;
+  -fx-text-fill: #28251f;
+}
+
+.section-subtitle {
+  -fx-font-size: 14px;
+  -fx-font-weight: bold;
+}
+
+.product-card {
+  -fx-background-color: white;
+  -fx-padding: 10px;
+  -fx-background-radius: 4px;
+  -fx-cursor: hand;
+}
+
+.product-card:hover {
+  -fx-effect: dropshadow(gaussian, rgba(42, 37, 29, 0.13), 12, 0.12, 0, 3);
+}
+
+.recommendation-card {
+  -fx-background-color: white;
+  -fx-padding: 8px;
+  -fx-background-radius: 4px;
+  -fx-cursor: hand;
+}
+
+.recommendation-card .product-image {
+  -fx-fit-width: 165px;
+  -fx-fit-height: 175px;
+}
+
+.recommendation-card .product-title {
+  -fx-font-size: 13px;
+}
+
+.product-image {
+  -fx-background-color: #e9e5de;
+}
+
+.product-title {
+  -fx-font-size: 14px;
+  -fx-font-weight: bold;
+  -fx-text-fill: #28251f;
+}
+
+.product-price,
+.detail-price {
+  -fx-font-size: 14px;
+  -fx-font-weight: bold;
+  -fx-text-fill: #4a3f32;
+}
+
+.availability {
+  -fx-text-fill: #3c7654;
+  -fx-font-size: 12px;
+}
+
+.detail-title {
+  -fx-font-size: 25px;
+  -fx-font-weight: bold;
+  -fx-wrap-text: true;
+}
+
+.store-scroll {
+  -fx-background-color: transparent;
+  -fx-background: transparent;
+  -fx-border-color: transparent;
+}
