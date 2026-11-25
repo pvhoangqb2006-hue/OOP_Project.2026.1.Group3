@@ -1,0 +1,128 @@
+{
+  "executed_at_utc": "2026-11-25T13:40:31.109437+00:00",
+  "requested_checks": 500,
+  "executed_checks": 500,
+  "passed_checks": 500,
+  "failed_checks": 0,
+  "unexpected_sql_errors": 0,
+  "expected_rejections": 60,
+  "category_counts": {
+    "schema_integrity": 50,
+    "catalog": 100,
+    "inventory": 100,
+    "history": 100,
+    "analytics": 30,
+    "workflows": 60,
+    "constraint_rejection": 60
+  },
+  "elapsed_seconds": 12.266,
+  "total_query_ms": 12068.509,
+  "median_query_ms": 0.137,
+  "p95_query_ms": 62.699,
+  "slowest_queries": [
+    {
+      "test_id": "43",
+      "category": "schema_integrity",
+      "name": "Raw purchase count preserved",
+      "expected_sqlstate": "00000",
+      "actual_sqlstate": "00000",
+      "passed": "t",
+      "elapsed_ms": "4175.135",
+      "error_message": ""
+    },
+    {
+      "test_id": "39",
+      "category": "schema_integrity",
+      "name": "Historical prices finite and nonnegative",
+      "expected_sqlstate": "00000",
+      "actual_sqlstate": "00000",
+      "passed": "t",
+      "elapsed_ms": "3729.437",
+      "error_message": ""
+    },
+    {
+      "test_id": "40",
+      "category": "schema_integrity",
+      "name": "Historical date bounds",
+      "expected_sqlstate": "00000",
+      "actual_sqlstate": "00000",
+      "passed": "t",
+      "elapsed_ms": "319.972",
+      "error_message": ""
+    },
+    {
+      "test_id": "42",
+      "category": "schema_integrity",
+      "name": "Raw customer count preserved",
+      "expected_sqlstate": "00000",
+      "actual_sqlstate": "00000",
+      "passed": "t",
+      "elapsed_ms": "240.686",
+      "error_message": ""
+    },
+    {
+      "test_id": "26",
+      "category": "schema_integrity",
+      "name": "Historical purchase count",
+      "expected_sqlstate": "00000",
+      "actual_sqlstate": "00000",
+      "passed": "t",
+      "elapsed_ms": "175.865",
+      "error_message": ""
+    },
+    {
+      "test_id": "351",
+      "category": "analytics",
+      "name": "Monthly sales report 1",
+      "expected_sqlstate": "00000",
+      "actual_sqlstate": "00000",
+      "passed": "t",
+      "elapsed_ms": "170.061",
+      "error_message": ""
+    },
+    {
+      "test_id": "32",
+      "category": "schema_integrity",
+      "name": "Every product has available stock",
+      "expected_sqlstate": "00000",
+      "actual_sqlstate": "00000",
+      "passed": "t",
+      "elapsed_ms": "146.107",
+      "error_message": ""
+    },
+    {
+      "test_id": "352",
+      "category": "analytics",
+      "name": "Monthly sales report 2",
+      "expected_sqlstate": "00000",
+      "actual_sqlstate": "00000",
+      "passed": "t",
+      "elapsed_ms": "131.115",
+      "error_message": ""
+    },
+    {
+      "test_id": "359",
+      "category": "analytics",
+      "name": "Monthly sales report 9",
+      "expected_sqlstate": "00000",
+      "actual_sqlstate": "00000",
+      "passed": "t",
+      "elapsed_ms": "124.571",
+      "error_message": ""
+    },
+    {
+      "test_id": "360",
+      "category": "analytics",
+      "name": "Monthly sales report 10",
+      "expected_sqlstate": "00000",
+      "actual_sqlstate": "00000",
+      "passed": "t",
+      "elapsed_ms": "122.972",
+      "error_message": ""
+    }
+  ],
+  "failures": [],
+  "permanent_data_and_sequences_unchanged": true,
+  "psql_exit_code": 0,
+  "method": "500 sequential test statements; setup, logging, control, and rollback statements are additional. Constraint rejections count as passed only for the exact expected SQLSTATE."
+}
