@@ -3,6 +3,20 @@
   "configurations": [
     {
       "type": "java",
+      "name": "FashionStoreClientApp",
+      "request": "launch",
+      "mainClass": "group3.frontend.FashionStoreClientApp",
+      "projectName": "frontend"
+    },
+    {
+      "type": "java",
+      "name": "FashionStoreApplication",
+      "request": "launch",
+      "mainClass": "group3.FashionStoreApplication",
+      "projectName": "backend"
+    },
+    {
+      "type": "java",
       "name": "Backend Console - menu theo vai trò",
       "request": "launch",
       "mainClass": "group3.presentation.console.BackendConsole",

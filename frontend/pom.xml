@@ -12,7 +12,7 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>25</maven.compiler.release>
-    <javafx.version>25.0.1</javafx.version>
+    <javafx.version>25.0.2</javafx.version>
     <jackson.version>2.20.1</jackson.version>
     <junit.version>5.13.4</junit.version>
   </properties>
@@ -61,4 +61,29 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <profile>
+      <id>macos-rendering</id>
+      <activation>
+        <os>
+          <family>mac</family>
+        </os>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-maven-plugin</artifactId>
+            <configuration>
+              <options>
+                <option>-Dprism.order=mtl,es2,sw</option>
+                <option>-Dprism.lcdtext=false</option>
+              </options>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
