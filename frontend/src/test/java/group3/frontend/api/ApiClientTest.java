@@ -8,12 +8,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import group3.frontend.api.ApiClient.ArticleDetail;
-import group3.frontend.api.ApiClient.CatalogPage;
+import group3.frontend.api.ApiClient.ApiResponse;
+import group3.frontend.api.dto.CatalogDtos.ArticleDetail;
+import group3.frontend.api.dto.CatalogDtos.CatalogPage;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,18 +24,26 @@ import org.junit.jupiter.api.Test;
 class ApiClientTest {
   private HttpServer server;
   private ApiClient client;
+  private AuthApi authApi;
+  private CatalogApi catalogApi;
   private final AtomicReference<String> lastCookie = new AtomicReference<>();
   private final AtomicReference<String> lastQuery = new AtomicReference<>();
+  private final AtomicReference<String> lastCsrf = new AtomicReference<>();
+  private final AtomicReference<String> lastIfMatch = new AtomicReference<>();
+  private final AtomicReference<String> lastIdempotencyKey = new AtomicReference<>();
+  private final AtomicReference<String> lastBody = new AtomicReference<>();
 
   @BeforeEach
   void startServer() throws IOException {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/api/v1/session", this::session);
     server.createContext("/api/v1/catalog/articles", this::catalog);
+    server.createContext("/api/v1/cart/items/sku-1", this::cartItem);
+    server.createContext("/api/v1/favorites/shirt-1", this::favorite);
     server.start();
-    client =
-        new ApiClient(
-            URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
+    client = new ApiClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort()));
+    authApi = new AuthApi(client);
+    catalogApi = new CatalogApi(client);
   }
 
   @AfterEach
@@ -45,8 +55,8 @@ class ApiClientTest {
 
   @Test
   void bootstrapsSessionAndKeepsCookieForCatalogRequests() throws Exception {
-    var session = client.bootstrapSession();
-    CatalogPage page = client.listArticles("linen & co", "next/cursor", 12);
+    var session = authApi.bootstrapSession();
+    CatalogPage page = catalogApi.listArticles("linen & co", "next/cursor", 12);
 
     assertEquals("session-public-id", session.sessionId());
     assertEquals("csrf-value", client.csrfToken());
@@ -62,8 +72,8 @@ class ApiClientTest {
 
   @Test
   void parsesProductDetailAndMoneyFromSnakeCaseContract() throws Exception {
-    client.bootstrapSession();
-    ArticleDetail detail = client.getArticle("shirt-1");
+    authApi.bootstrapSession();
+    ArticleDetail detail = catalogApi.getArticle("shirt-1");
 
     assertEquals("shirt-1", detail.articleId());
     assertEquals("Cotton shirt", detail.title());
@@ -75,14 +85,44 @@ class ApiClientTest {
 
   @Test
   void reportsBackendProblemCodeAndRequestId() throws Exception {
-    client.bootstrapSession();
+    authApi.bootstrapSession();
 
     ApiException exception =
-        assertThrows(ApiException.class, () -> client.getArticle("missing"));
+        assertThrows(ApiException.class, () -> catalogApi.getArticle("missing"));
 
     assertEquals(404, exception.statusCode());
     assertEquals("RESOURCE_NOT_FOUND", exception.code());
     assertEquals("req-123", exception.requestId());
+    assertFalse(exception.retryable());
+    assertEquals("The requested item could not be found.", exception.friendlyMessage());
+  }
+
+  @Test
+  void sendsCsrfIfMatchIdempotencyHeadersAndCapturesEtag() throws Exception {
+    authApi.bootstrapSession();
+    ApiResponse<Map> response =
+        client.putWithResponse(
+            "cart/items/sku-1",
+            Map.of("quantity", 2),
+            Map.class,
+            Map.of("If-Match", "\"1\"", "Idempotency-Key", "idem-1"));
+
+    assertEquals(200, response.statusCode());
+    assertEquals("\"2\"", response.etag().orElse(null));
+    assertEquals("csrf-value", lastCsrf.get());
+    assertEquals("\"1\"", lastIfMatch.get());
+    assertEquals("idem-1", lastIdempotencyKey.get());
+    assertEquals("{\"quantity\":2}", lastBody.get());
+  }
+
+  @Test
+  void supports204NoContentMutationsWithCsrfHeader() throws Exception {
+    authApi.bootstrapSession();
+    client.postNoContent("favorites/shirt-1", null);
+    assertEquals("csrf-value", lastCsrf.get());
+
+    client.deleteNoContent("favorites/shirt-1");
+    assertEquals("csrf-value", lastCsrf.get());
   }
 
   private void session(HttpExchange exchange) throws IOException {
@@ -132,6 +172,21 @@ class ApiClientTest {
           }
           """);
     }
+  }
+
+  private void cartItem(HttpExchange exchange) throws IOException {
+    lastCsrf.set(exchange.getRequestHeaders().getFirst("X-CSRF-TOKEN"));
+    lastIfMatch.set(exchange.getRequestHeaders().getFirst("If-Match"));
+    lastIdempotencyKey.set(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
+    lastBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+    exchange.getResponseHeaders().set("ETag", "\"2\"");
+    respond(exchange, 200, "{\"revision\":\"2\"}");
+  }
+
+  private void favorite(HttpExchange exchange) throws IOException {
+    lastCsrf.set(exchange.getRequestHeaders().getFirst("X-CSRF-TOKEN"));
+    exchange.sendResponseHeaders(204, -1);
+    exchange.close();
   }
 
   private static String queryParameter(String query, String name) {
