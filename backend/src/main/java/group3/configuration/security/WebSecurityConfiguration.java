@@ -136,6 +136,9 @@ public class WebSecurityConfiguration {
             a ->
                 a.requestMatchers(
                         "/",
+                        "/index.html",
+                        "/store.css",
+                        "/store.js",
                         "/error",
                         "/openapi.yaml",
                         "/api/v1/session",

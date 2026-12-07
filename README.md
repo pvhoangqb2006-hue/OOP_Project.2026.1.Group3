@@ -2,7 +2,21 @@
 
 A fashion e-commerce platform with an integrated recommendation system, designed around a Java backend, a PostgreSQL database, and an independent recommendation component.
 
-Current implementation: one Spring Boot web module with session/CSRF authentication, catalog, cart/quotes, orders and integrated domain/application services. The default demo profile uses transactional in-memory snapshots and simulated payment/shipping; PostgreSQL, behavior/profile tracking and Python recommendation integration are planned. See [backend/README.md](backend/README.md) for runnable endpoints and [implementation status](backend/backend-design/09-implementation-status.md) for scope and verification.
+## Chạy cửa hàng trên trình duyệt
+
+Tại gốc repo, đặt `DB_URL` (JDBC), `DB_USER` và `DB_PASSWORD` cho PostgreSQL của bạn, sau đó chạy với Python 3 và JDK 25:
+
+```sh
+python main.py
+```
+
+Launcher đóng gói frontend web cùng Spring Boot và mở cửa hàng tại `http://127.0.0.1:8080`. Áp dụng migration và cấu hình nhập catalog theo [hướng dẫn backend](backend/README.md#postgresql-profile).
+
+Để thử với database mẫu, mở Docker Desktop và chạy `python main.py --local-demo` trong terminal chưa đặt `DB_URL`. Docker khởi tạo PostgreSQL 18 ở cổng local 55432, áp dụng V001–V004 và nạp ba sản phẩm mẫu vào volume mới. Mật khẩu tự sinh nằm trong `.env.fashion-local`, đã được Git bỏ qua. Giữ file này cùng volume cho các lần chạy sau.
+
+Nhấn Ctrl+C để dừng web. Dùng `python main.py --port 8082` để đổi cổng web hoặc `--no-browser` để chạy trên terminal.
+
+Frontend trình duyệt nằm ở `frontend/web` và dùng API cùng origin để xem catalog, quản lý giỏ, đăng ký, đăng nhập, đặt đơn COD và xem đơn gần đây. JavaFX trong `frontend/src` cũng dùng được với API này. Backend nhập catalog từ các bảng quan hệ và lưu trạng thái nghiệp vụ vào `backend_store_state`. Thanh toán và giao hàng dùng gateway giả lập.
 
 The four-person team works in [backend/](backend/README.md), [frontend/](frontend/README.md), and [database/](database/README.md). Backend design documents live in [backend/backend-design/](backend/backend-design/README.md); shared diagrams and documentation live in [docs/](docs/README.md).
 

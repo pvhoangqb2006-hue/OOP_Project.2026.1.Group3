@@ -65,7 +65,7 @@ Từ thư mục `backend/`, cài Java 25 và cấu hình `JAVA_HOME`:
 
 Linux/macOS dùng `./mvnw`. Ứng dụng mở ở `http://localhost:8080`; Maven tạo executable JAR trong `target/`.
 
-Profile mặc định là **demo**: dữ liệu chỉ ở RAM, mất khi restart; gateway thanh toán/vận chuyển là giả lập. Adapter này dùng snapshot và commit nguyên tử trong một JVM để kiểm tra nghiệp vụ. PostgreSQL và migrations vẫn thuộc phần triển khai tiếp theo. Khi chọn profile khác, cần cấu hình adapter tương ứng; không tự dùng RAM thay PostgreSQL.
+Profile mặc định **demo** lưu dữ liệu trong RAM. Để dùng PostgreSQL và mở giao diện trình duyệt, cấu hình kết nối rồi chạy `python main.py` ở gốc repo. Chế độ `--local-demo` của launcher dùng PostgreSQL mẫu trên Docker. Cả hai profile dùng gateway thanh toán và vận chuyển giả lập.
 
 Không có tài khoản quản lý tự đăng nhập hoặc mật khẩu mặc định trong source. Để có catalog mẫu và manager demo, bật seed bằng biến môi trường trước khi chạy:
 
@@ -158,7 +158,7 @@ Mọi order hiện mang `mode=DEMO`; gateway thanh toán và vận chuyển đ�
 
 ## Chưa làm
 
-PostgreSQL (adapter, migrations, constraints, seed/import, test database), Docker, CI/CD, health/metrics, rate limiting, cache, kiểm thử tải và E2E frontend–backend vẫn thuộc phần sau.
+CI/CD triển khai, health/metrics, rate limiting, cache, kiểm thử tải và bộ kiểm thử trình duyệt tự động trong repo vẫn thuộc phần sau.
 
 ## PostgreSQL profile
 
