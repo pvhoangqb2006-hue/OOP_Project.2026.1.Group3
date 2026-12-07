@@ -55,7 +55,12 @@ public class Product extends BaseEntity {
    * Tạo sản phẩm chờ duyệt, kiểm tra thông tin và giá, chuẩn hóa mô tả null thành rỗng.
    */
   public Product(String name, String description, String brand, Category category, Money price) {
-    super();
+    this(java.util.UUID.randomUUID().toString(), name, description, brand, category, price);
+  }
+
+  private Product(String id, String name, String description, String brand, Category category,
+      Money price) {
+    super(id);
     this.name = Guard.notBlank(name, "Tên sản phẩm");
     this.description = description == null ? "" : description.trim();
     this.brand = Guard.notBlank(brand, "Thương hiệu");
@@ -63,10 +68,27 @@ public class Product extends BaseEntity {
     this.price = Guard.positive(price, "Giá bán");
   }
 
+  public record ImportedVariant(String sku, String size, String color, int stock) {}
+
+  public static Product importActive(String articleId, String name, String description, String brand,
+      Category category, Money price, List<ImportedVariant> variants, List<String> images) {
+    Product product = new Product(articleId, name, description, brand, category, price);
+    for (ImportedVariant variant : variants) {
+      product.addVariant(variant.sku(), variant.size(), variant.color(), variant.stock());
+    }
+    images.forEach(product::addImage);
+    product.activate();
+    return product;
+  }
+
   /**
    * Chỉ thêm biến thể khi chờ duyệt; chuẩn hóa kích cỡ và ngăn trùng cặp kích cỡ/màu.
    */
   public ProductVariant addVariant(String size, String color, int stock) {
+    return addVariant(java.util.UUID.randomUUID().toString(), size, color, stock);
+  }
+
+  private ProductVariant addVariant(String id, String size, String color, int stock) {
     if (status != ProductStatus.PENDING) {
       throw new BusinessRuleException("Chỉ thêm biến thể khi sản phẩm đang chờ duyệt");
     }
@@ -81,7 +103,7 @@ public class Product extends BaseEntity {
       throw new BusinessRuleException(
           "Sản phẩm đã có biến thể " + variantSize + " - " + variantColor);
     }
-    ProductVariant variant = new ProductVariant(this, variantSize, variantColor, stock);
+    ProductVariant variant = new ProductVariant(id, this, variantSize, variantColor, stock);
     variants.add(variant);
     return variant;
   }

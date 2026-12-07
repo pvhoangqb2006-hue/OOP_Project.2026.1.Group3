@@ -159,3 +159,57 @@ Mọi order hiện mang `mode=DEMO`; gateway thanh toán và vận chuyển đ�
 ## Chưa làm
 
 PostgreSQL (adapter, migrations, constraints, seed/import, test database), Docker, CI/CD, health/metrics, rate limiting, cache, kiểm thử tải và E2E frontend–backend vẫn thuộc phần sau.
+
+## PostgreSQL profile
+
+Apply [database migration V004](../database/migrations/V004__persist_backend_store.sql)
+to the target PostgreSQL database. Apply V001–V003 and follow the
+[database setup guide](../database/README.md) if you also want the H&M catalog.
+V004 can run on a fresh database by itself when the catalog import is disabled.
+
+From the repository root, build and run the backend with Java 25:
+
+```bash
+bash backend/mvnw -f backend/pom.xml package
+export SPRING_PROFILES_ACTIVE=postgres
+export DB_URL=jdbc:postgresql://localhost:5432/fashion_store
+export DB_USER=fashion_backend
+# Supply DB_PASSWORD through your environment or secret manager.
+java -jar backend/target/backend-0.0.1-SNAPSHOT.jar
+```
+
+Grant the runtime role `SELECT` and `UPDATE` on `public.backend_store_state`.
+For the optional catalog import, also grant `SELECT` on `products`,
+`product_types`, `colours`, `sizes`, `product_variants`, and `product_images`
+in the `public` schema.
+
+- Set `FASHION_CATALOG_IMPORT_LIMIT` to the number of source articles to copy
+  at startup, for example `1000` for local development. The import selects
+  active articles with active, positively priced VND variants in article ID
+  order. Each article must have one price shared by those variants. The API
+  preserves article IDs and SKUs. Future starts insert missing articles and
+  preserve edits made through the backend.
+- Set `FASHION_CATALOG_IMAGE_BASE_URL` to an HTTP(S) server that serves the
+  dataset files using their stored relative paths. Imported products have
+  empty image lists when the variable is absent. Set it before the initial
+  import if image URLs are needed.
+- Set `FASHION_DEMO_SEED=true`, `FASHION_DEMO_ADMIN_EMAIL`, and
+  `FASHION_DEMO_ADMIN_PASSWORD` to bootstrap a manager. In the PostgreSQL
+  profile this creates only the manager, and a restart with the same email
+  preserves the existing credentials. Turn off seeding after setup.
+
+The OpenAPI contract at `/openapi.yaml` documents routes such as
+`GET /api/v1/catalog/articles`, `POST /api/v1/auth/register`, and
+`GET /api/v1/users/me`. Those routes use PostgreSQL under this profile.
+The default `demo` profile still uses memory.
+
+V004 stores one serialized domain graph so referenced entities and implicit
+stock and order mutations commit together. PostgreSQL locks the state row
+during writes and rolls back the write if the service fails. The backend
+loads the graph as a unit on each transaction, so this profile is intended
+for development and small catalogs. Restrict database writes to trusted roles
+and plan data migration before deploying incompatible domain-class changes.
+Account credentials and commerce records survive restarts. Servlet sessions
+are process-local and payment and shipping use the existing simulated gateways.
+The relational H&M tables supply the initial catalog. Subsequent store changes
+are saved in the backend state.

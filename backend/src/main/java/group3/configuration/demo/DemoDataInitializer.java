@@ -16,6 +16,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
 
 /**
@@ -23,7 +24,7 @@ import org.springframework.stereotype.Component;
  * trường; khởi tạo không tự đăng nhập.
  */
 @Component
-@Profile("demo")
+@Profile({"demo", "postgres"})
 @ConditionalOnProperty(name = "fashion.demo.seed", havingValue = "true")
 public final class DemoDataInitializer implements ApplicationRunner {
   // Ranh giới giao dịch đọc/ghi cho các thao tác dữ liệu.
@@ -63,7 +64,8 @@ public final class DemoDataInitializer implements ApplicationRunner {
    */  @Override
 
   public void run(ApplicationArguments arguments) {
-    String email = environment.getRequiredProperty("fashion.demo.admin-email");
+    String email = Guard.email(environment.getRequiredProperty("fashion.demo.admin-email"));
+    boolean postgres = environment.acceptsProfiles(Profiles.of("postgres"));
 
     String password = environment.getRequiredProperty("fashion.demo.admin-password");
 
@@ -71,12 +73,16 @@ public final class DemoDataInitializer implements ApplicationRunner {
 
     tx.run(
         () -> {
-          if (users.findAll().stream().anyMatch(u -> u.getEmail().equals(Guard.email(email))))
+          var existing = users.findAll().stream().filter(u -> u.getEmail().equals(email)).findFirst();
+          if (existing.isPresent()) {
+            if (postgres && existing.get() instanceof Manager) return;
             throw new ConflictException("DEMO_ALREADY_INITIALIZED");
+          }
 
           Manager manager = new Manager(email, encoded, "Demo manager", "0901000001", "Manager");
 
           users.insert(manager);
+          if (postgres) return;
 
           Category category = new Category("Demo shirts");
 

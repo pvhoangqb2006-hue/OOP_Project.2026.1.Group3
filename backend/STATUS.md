@@ -22,7 +22,7 @@ Module `backend/` có 65 thao tác HTTP. Lệnh `mvnw.cmd clean verify` trên Ja
 | Phiên ẩn danh, hồ sơ hành vi | 20% | **Đủ cho demo.** Có hồ sơ ẩn danh với token băm tại server, có thể khôi phục và gộp dữ liệu lúc đăng nhập. | Lưu hồ sơ và phiên bền vững. |
 | Event tracking | 0% | **Đủ cho demo.** API gửi lẻ/gửi lô, chống trùng, cập nhật hành vi, ghi sự kiện mua và kiểm tra chủ lượt gợi ý. | Lưu sự kiện bền vững, giới hạn lượt gửi khi triển khai. |
 | Wishlist/yêu thích | 0% | **Đủ cho demo.** Domain, service, API và test cho khách ẩn danh cũng như tài khoản. | Lưu wishlist bền vững. |
-| PostgreSQL và persistence | 0% | **Chưa tích hợp.** Có port và adapter RAM với rollback trong một JVM. | Adapter PostgreSQL, migrations, constraints, index, seed/import và test database. |
+| PostgreSQL và persistence | 0% | **Đủ cho demo.** Profile `postgres` lưu trạng thái backend qua V004 và có thể nhập một phần catalog H&M. | Chuẩn hóa dữ liệu nghiệp vụ thành các bảng quan hệ và lưu phiên HTTP bền vững. |
 | Hợp đồng API, tài liệu | 40% | **Một phần.** Có OpenAPI và kiểm tra đường dẫn, phương thức, tham chiếu nội bộ. | Kiểm tra schema và ví dụ với response thực tế. |
 | Kiểm thử | 65% | **Một phần.** Có test nghiệp vụ, console, HTTP, quyền, chống trùng, rollback và hồi quy. Đã chạy thử executable JAR với Python stub. | Test PostgreSQL, E2E với frontend, mô hình thật và kiểm thử tải. |
 | Vận hành, triển khai | 15% | **Một phần.** Có Maven Wrapper, executable JAR, request ID và cấu hình origin. | Docker, CI/CD, health/metrics của backend, rate limiting, cache và đo hiệu năng. |

@@ -104,3 +104,19 @@ empty; no demo credentials are installed.
 See `docs/database/README.md` for relationships and application responsibilities.
 Production credentials, database dumps, raw datasets, and private customer data
 must never be committed here.
+
+## Backend API persistence
+
+`migrations/V004__persist_backend_store.sql` adds the state used by the
+`backend/` HTTP application under its `postgres` profile. Apply it once
+with the schema owner:
+
+```bash
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+  -f database/migrations/V004__persist_backend_store.sql
+```
+
+V004 can run independently when the optional H&M catalog import is disabled.
+An existing V001–V003 installation can apply V004 in place. See the
+[backend PostgreSQL instructions](../backend/README.md#postgresql-profile)
+for the runtime role grants and catalog import settings.

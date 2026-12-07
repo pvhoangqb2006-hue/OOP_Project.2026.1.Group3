@@ -53,7 +53,7 @@ import org.springframework.context.annotation.Profile;
  * constructor tương ứng.
  */
 @Configuration
-@Profile("demo")
+@Profile({"demo", "postgres"})
 public class ApplicationServicesConfiguration {
   /**
    * Đăng ký đồng hồ UTC dùng chung.
