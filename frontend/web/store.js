@@ -4,7 +4,11 @@ const money = amount => new Intl.NumberFormat("vi-VN", {style:"currency", curren
 let csrf, user, cart, etag, cursor, query = "", busy = false;
 const samples = new Map([
   ["9000000001", ["#e1d5ba", "Kem"]], ["9000000002", ["#99afc8", "Xanh biển"]],
-  ["9000000003", ["#777772", "Than"]]
+  ["9000000003", ["#777772", "Than"]], ["9000000004", ["#99afc8", "Xanh biển"]],
+  ["9000000005", ["#e1d5ba", "Kem"]], ["9000000006", ["#e1d5ba", "Kem"]],
+  ["9000000007", ["#99afc8", "Xanh biển"]], ["9000000008", ["#777772", "Than"]],
+  ["9000000009", ["#e1d5ba", "Kem"]], ["9000000010", ["#777772", "Than"]],
+  ["9000000011", ["#99afc8", "Xanh biển"]], ["9000000012", ["#777772", "Than"]]
 ]);
 
 async function run(action) {

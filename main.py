@@ -39,6 +39,13 @@ def prepare_local_demo(env):
     docker_env = dict(env, FASHION_LOCAL_DB_PASSWORD=password)
     subprocess.run(["docker", "compose", "up", "-d", "--wait", "database"],
                    cwd=ROOT, env=docker_env, check=True)
+    # PostgreSQL's initialization scripts only run when the volume is empty.
+    seed_path = ROOT / "database" / "seed" / "local-storefront.sql"
+    with seed_path.open("rb") as seed:
+        subprocess.run(["docker", "compose", "exec", "-T", "database",
+                        "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "fashion_local",
+                        "-d", "fashion_store"],
+                       cwd=ROOT, env=docker_env, stdin=seed, check=True)
     env.update(DB_URL=f"jdbc:postgresql://127.0.0.1:{port}/fashion_store",
                DB_USER="fashion_local", DB_PASSWORD=password)
     env.setdefault("FASHION_CATALOG_IMPORT_LIMIT", "100")

@@ -12,7 +12,7 @@ python main.py
 
 Launcher đóng gói frontend web cùng Spring Boot và mở cửa hàng tại `http://127.0.0.1:8080`. Áp dụng migration và cấu hình nhập catalog theo [hướng dẫn backend](backend/README.md#postgresql-profile).
 
-Để thử với database mẫu, mở Docker Desktop và chạy `python main.py --local-demo` trong terminal chưa đặt `DB_URL`. Docker khởi tạo PostgreSQL 18 ở cổng local 55432, áp dụng V001–V004 và nạp ba sản phẩm mẫu vào volume mới. Mật khẩu tự sinh nằm trong `.env.fashion-local`, đã được Git bỏ qua. Giữ file này cùng volume cho các lần chạy sau.
+Để thử với database mẫu, mở Docker Desktop và chạy `python main.py --local-demo` trong terminal chưa đặt `DB_URL`. Docker khởi tạo PostgreSQL 18 ở cổng local 55432, áp dụng V001–V004 cho volume mới. Launcher bổ sung catalog 12 sản phẩm mẫu cho cả volume mới và volume đã có. Mật khẩu tự sinh nằm trong `.env.fashion-local`, đã được Git bỏ qua. Giữ file này cùng volume cho các lần chạy sau.
 
 Nhấn Ctrl+C để dừng web. Dùng `python main.py --port 8082` để đổi cổng web hoặc `--no-browser` để chạy trên terminal.
 
