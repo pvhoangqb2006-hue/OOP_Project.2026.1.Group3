@@ -38,3 +38,4 @@ data/
 
 # Private backend design documents (local only)
 /backend/backend-design/
+.vscode/launch.json
