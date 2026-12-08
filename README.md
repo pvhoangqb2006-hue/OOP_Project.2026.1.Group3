@@ -4,19 +4,19 @@ A fashion e-commerce platform with an integrated recommendation system, designed
 
 ## Chạy cửa hàng trên trình duyệt
 
-Tại gốc repo, đặt `DB_URL` (JDBC), `DB_USER` và `DB_PASSWORD` cho PostgreSQL của bạn, sau đó chạy với Python 3 và JDK 25:
+Để chạy thử với PostgreSQL cục bộ, cài JDK 25, mở Docker Desktop và chạy từ gốc repo:
 
 ```sh
-python main.py
+java frontend/src/main/java/group3/frontend/demo.java
 ```
 
-Launcher đóng gói frontend web cùng Spring Boot và mở cửa hàng tại `http://127.0.0.1:8080`. Áp dụng migration và cấu hình nhập catalog theo [hướng dẫn backend](backend/README.md#postgresql-profile).
+Trong VS Code, mở thư mục gốc của dự án rồi chọn **Fashion Store Demo (Local PostgreSQL)** trong **Run and Debug**.
 
-Để thử với database mẫu, mở Docker Desktop và chạy `python main.py --local-demo` trong terminal chưa đặt `DB_URL`. Docker khởi tạo PostgreSQL 18 ở cổng local 55432, áp dụng V001–V004 cho volume mới. Launcher bổ sung catalog 12 sản phẩm mẫu cho cả volume mới và volume đã có. Mật khẩu tự sinh nằm trong `.env.fashion-local`, đã được Git bỏ qua. Giữ file này cùng volume cho các lần chạy sau.
+Launcher tự cấu hình URL, tài khoản và mật khẩu cho database mẫu, khởi động PostgreSQL ở cổng local 55432, nạp 12 sản phẩm và mở cửa hàng tại `http://127.0.0.1:8080`. Giữ file mật khẩu `.env.fashion-local` cùng volume để dùng lại dữ liệu. Nếu cổng 8080 đang được sử dụng, launcher tự chọn cổng trống và in URL trong terminal. Dùng `--port 8082` để chọn cổng web hoặc `--no-browser` để chạy trên terminal. Nhấn Ctrl+C để dừng web.
 
-Nhấn Ctrl+C để dừng web. Dùng `python main.py --port 8082` để đổi cổng web hoặc `--no-browser` để chạy trên terminal.
+Để dùng PostgreSQL có sẵn, đặt `DB_URL` (JDBC), `DB_USER` và `DB_PASSWORD` rồi chạy `python main.py`. Xem [hướng dẫn backend](backend/README.md#postgresql-profile) để áp dụng migration và cấu hình nhập catalog. Hợp đồng API nằm tại `/openapi.yaml`. Lệnh `python main.py --local-demo` cũng khởi động demo Java.
 
-Frontend trình duyệt nằm ở `frontend/web` và dùng API cùng origin để xem catalog, quản lý giỏ, đăng ký, đăng nhập, đặt đơn COD và xem đơn gần đây. JavaFX trong `frontend/src` cũng dùng được với API này. Backend nhập catalog từ các bảng quan hệ và lưu trạng thái nghiệp vụ vào `backend_store_state`. Thanh toán và giao hàng dùng gateway giả lập.
+Giao diện trình duyệt dùng Spring MVC và Thymeleaf trong `frontend/web`, giữ thiết kế của ứng dụng JavaFX tại `frontend/src`. Trình duyệt có thể tìm sản phẩm, quản lý giỏ hàng, đặt đơn và cập nhật tài khoản khi tắt JavaScript. Thanh toán và giao hàng trong demo dùng gateway giả lập.
 
 The four-person team works in [backend/](backend/README.md), [frontend/](frontend/README.md), and [database/](database/README.md). Backend design documents live in [backend/backend-design/](backend/backend-design/README.md); shared diagrams and documentation live in [docs/](docs/README.md).
 
@@ -414,7 +414,7 @@ cd backend
 .\mvnw.cmd clean test
 ```
 
-On Linux/macOS, use `./mvnw` inside `backend/` instead. Java 25 is required. The backend serves REST/JSON; the separate web client is not implemented yet.
+On Linux/macOS, use `./mvnw` inside `backend/`. Java 25 is required. The backend packages the browser client and serves the REST API. See the [frontend guide](frontend/README.md) to launch both through Python.
 
 ---
 

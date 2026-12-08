@@ -3,6 +3,22 @@
   "configurations": [
     {
       "type": "java",
+      "name": "Fashion Store Demo (Local PostgreSQL)",
+      "request": "launch",
+      "mainClass": "group3.frontend.demo",
+      "projectName": "frontend",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "type": "java",
+      "name": "FashionStoreLauncher",
+      "request": "launch",
+      "mainClass": "group3.frontend.FashionStoreLauncher",
+      "projectName": "frontend"
+    },
+    {
+      "type": "java",
       "name": "FashionStoreClientApp",
       "request": "launch",
       "mainClass": "group3.frontend.FashionStoreClientApp",

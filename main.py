@@ -1,72 +1,112 @@
-"""Launch the browser storefront and Spring Boot API with PostgreSQL."""
+"""Serve the JavaFX storefront's web port and its /api/v1 API on one local origin."""
 import argparse
+from http.client import HTTPConnection, HTTPException
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import re
-import secrets
+import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 import webbrowser
 
 ROOT = Path(__file__).resolve().parent
+API_PATH = "/api/v1"
+DEMO_SOURCE = ROOT / "frontend/src/main/java/group3/frontend/demo.java"
 WINDOWS = os.name == "nt"
 
 
-def validate_database(env, local_demo):
-    if local_demo:
-        if env.get("DB_URL"):
-            raise ValueError("Unset DB_URL before using --local-demo.")
-        return
-    if not env.get("DB_URL") or not env.get("DB_USER"):
-        raise ValueError(
-            "Set DB_URL and DB_USER for your PostgreSQL server. "
-            "Use --local-demo to start the sample database explicitly."
-        )
+class StorefrontHandler(BaseHTTPRequestHandler):
+    """Forward browser pages, form posts and REST requests to the Java application."""
+
+    def forward_request(self):
+        if self.headers.get("Transfer-Encoding"):
+            self.send_error(411, "Supply Content-Length for API requests")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if length < 0:
+                raise ValueError
+        except ValueError:
+            self.send_error(400, "Invalid Content-Length")
+            return
+        # Preserve Host and Origin together so Spring evaluates same-origin and
+        # cross-origin requests as they arrived at the browser-facing port.
+        headers = {name: self.headers[name] for name in (
+            "Host", "Origin", "Accept", "Content-Type", "Cookie", "Authorization",
+            "If-Match", "If-None-Match", "Idempotency-Key", "X-CSRF-TOKEN",
+            "X-Request-Id", "Access-Control-Request-Method", "Access-Control-Request-Headers",
+        ) if name in self.headers}
+        upstream = HTTPConnection("127.0.0.1", self.server.backend_port, timeout=60)
+        try:
+            body = self.rfile.read(length) if length else None
+            upstream.request(self.command, self.path, body=body, headers=headers)
+            response = upstream.getresponse()
+        except (OSError, HTTPException):
+            upstream.close()
+            self.send_error(502, "Store API unavailable")
+            return
+
+        try:
+            self.send_response_only(response.status, response.reason)
+            # HTTPConnection decodes chunk framing. HTTP/1.0 closes the client
+            # connection after each response. Keep separate Set-Cookie headers.
+            excluded = {"connection", "keep-alive", "transfer-encoding", "trailer", "upgrade"}
+            excluded.update(value.strip().lower() for value in response.getheader("Connection", "").split(","))
+            for name, value in response.getheaders():
+                if name.lower() not in excluded:
+                    self.send_header(name, value)
+            self.end_headers()
+            if self.command != "HEAD":
+                shutil.copyfileobj(response, self.wfile)
+        finally:
+            upstream.close()
+
+    do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = forward_request
 
 
-def prepare_local_demo(env):
-    password_file = ROOT / ".env.fashion-local"
-    if not password_file.exists():
-        with open(password_file, "x", encoding="ascii", opener=lambda path, flags: os.open(path, flags, 0o600)) as output:
-            output.write(secrets.token_urlsafe(32))
-    password = password_file.read_text(encoding="ascii").strip()
-    port = int(env.get("FASHION_DB_PORT", "55432"))
-    docker_env = dict(env, FASHION_LOCAL_DB_PASSWORD=password)
-    subprocess.run(["docker", "compose", "up", "-d", "--wait", "database"],
-                   cwd=ROOT, env=docker_env, check=True)
-    # PostgreSQL's initialization scripts only run when the volume is empty.
-    seed_path = ROOT / "database" / "seed" / "local-storefront.sql"
-    with seed_path.open("rb") as seed:
-        subprocess.run(["docker", "compose", "exec", "-T", "database",
-                        "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "fashion_local",
-                        "-d", "fashion_store"],
-                       cwd=ROOT, env=docker_env, stdin=seed, check=True)
-    env.update(DB_URL=f"jdbc:postgresql://127.0.0.1:{port}/fashion_store",
-               DB_USER="fashion_local", DB_PASSWORD=password)
-    env.setdefault("FASHION_CATALOG_IMPORT_LIMIT", "100")
+def wait_for_store(server, origin, backend_port):
+    deadline = time.monotonic() + 90
+    while server.poll() is None and time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", backend_port), timeout=1):
+                pass
+            with urllib.request.urlopen(origin + API_PATH + "/catalog/articles?limit=1", timeout=2) as response:
+                catalog_ready = isinstance(json.load(response).get("items"), list)
+            with urllib.request.urlopen(origin + "/", timeout=2) as response:
+                if catalog_ready and response.headers.get_content_type() == "text/html":
+                    return
+        except (OSError, ValueError, urllib.error.URLError):
+            pass
+        time.sleep(.4)
+    raise RuntimeError("The storefront or catalog API did not become ready. See the backend output above.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-browser", action="store_true")
-    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--port", type=int, help="Storefront port (default: 8080).")
     parser.add_argument("--local-demo", action="store_true",
                         help="Start the local Docker database with sample products.")
     args = parser.parse_args()
     env = os.environ.copy()
-    validate_database(env, args.local_demo)
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", args.port))
-        port = probe.getsockname()[1]
     if args.local_demo:
-        prepare_local_demo(env)
+        command = ["java", str(DEMO_SOURCE)]
+        if args.port is not None:
+            command.extend(["--port", str(args.port)])
+        if args.no_browser:
+            command.append("--no-browser")
+        return subprocess.call(command, cwd=ROOT)
+    if not env.get("DB_URL") or not env.get("DB_USER"):
+        raise ValueError("Set DB_URL and DB_USER, or run python main.py --local-demo for a local database.")
     wrapper = ROOT / "backend" / ("mvnw.cmd" if WINDOWS else "mvnw")
-    subprocess.run([str(wrapper), "-ntp", "-f", "backend/pom.xml", "-DskipTests", "package"],
+    subprocess.run([str(wrapper), "-ntp", "-f", "backend/pom.xml", "-DskipTests", "clean", "package"],
                    cwd=ROOT, check=True)
     jars = list((ROOT / "backend/target").glob("backend-*.jar"))
     if len(jars) != 1:
@@ -75,28 +115,31 @@ def main():
                                        stderr=subprocess.STDOUT, text=True)
     java_home = re.search(r"^\s*java\.home = (.+)$", settings, re.M).group(1).strip()
     java = Path(java_home) / "bin" / ("java.exe" if WINDOWS else "java")
-    url = f"http://127.0.0.1:{port}"
-    server = subprocess.Popen([str(java), "-Duser.timezone=UTC", "-jar", str(jars[0]), "--spring.profiles.active=postgres",
-                               "--server.address=127.0.0.1", f"--server.port={port}"], env=env, cwd=ROOT)
-    try:
-        deadline = time.monotonic() + 90
-        while server.poll() is None and time.monotonic() < deadline:
-            try:
-                with urllib.request.urlopen(url + "/api/v1/catalog/articles?limit=1", timeout=2) as response:
-                    if isinstance(json.load(response).get("items"), list):
-                        break
-            except (OSError, urllib.error.URLError):
-                time.sleep(.4)
-        else:
-            raise RuntimeError("Backend did not become ready. See its output above.")
-        print(f"Fashion Store: {url}  (Ctrl+C to stop)", flush=True)
-        if not args.no_browser:
-            webbrowser.open(url)
-        return server.wait()
-    finally:
-        if server.poll() is None:
-            server.terminate()
-            server.wait()
+    port = 8080 if args.port is None else args.port
+    with ThreadingHTTPServer(("127.0.0.1", port), StorefrontHandler) as gateway:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            gateway.backend_port = probe.getsockname()[1]
+        url = f"http://127.0.0.1:{gateway.server_port}"
+        server = subprocess.Popen([
+            str(java), "-Duser.timezone=UTC", "-jar", str(jars[0]),
+            "--spring.profiles.active=postgres", "--server.address=127.0.0.1",
+            f"--server.port={gateway.backend_port}",
+        ], env=env, cwd=ROOT)
+        thread = threading.Thread(target=gateway.serve_forever, daemon=True)
+        thread.start()
+        try:
+            wait_for_store(server, url, gateway.backend_port)
+            print(f"Fashion Store: {url}  (Ctrl+C to stop)", flush=True)
+            print(f"Store API: {url}{API_PATH}  (contract: {url}/openapi.yaml)", flush=True)
+            if not args.no_browser:
+                webbrowser.open(url)
+            return server.wait()
+        finally:
+            gateway.shutdown()
+            if server.poll() is None:
+                server.terminate()
+                server.wait()
 
 
 if __name__ == "__main__":

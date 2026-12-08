@@ -1,0 +1,74 @@
+<!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
+<div class="image" th:fragment="image(url,title)"><img th:if="${url != null and !url.isBlank()}" th:src="${url}" th:alt="${title}"><span th:unless="${url != null and !url.isBlank()}">No image</span></div>
+
+<article class="product" th:fragment="card(item,reason,rec)">
+  <a th:href="@{/product(id=${item.articleId},rec=${rec})}">
+    <div th:replace="~{catalog :: image(${item.imageUrl},${item.title})}"></div>
+    <span th:if="${reason}" class="badge" th:text="${@display.reason(reason)}"></span>
+    <strong th:text="${item.title}"></strong><span class="price" th:text="${@display.money(item.price)}"></span>
+    <span th:class="${item.purchasable ? 'stock' : 'muted'}" th:text="${item.purchasable ? 'In stock' : 'Currently unavailable'}"></span>
+  </a>
+  <form th:if="${shopper}" th:action="@{/favorite}" method="post" th:with="on=${savedIds.contains(item.articleId)}">
+    <input type="hidden" name="id" th:value="${item.articleId}"><input type="hidden" name="save" th:value="${!on}"><input type="hidden" name="back" th:value="${returnTo}">
+    <button class="heart" th:attr="aria-label=${on ? 'Remove from favorites' : 'Save to favorites'},aria-pressed=${on}" th:text="${on ? '♥' : '♡'}"></button>
+  </form>
+</article>
+
+<section th:fragment="strip(rec,title,caption)" class="discovery" th:if="${rec != null and !rec.items.isEmpty()}">
+  <h2 th:text="${title}"></h2><p th:if="${caption != null}" class="muted" th:text="${caption}"></p>
+  <div class="grid compact"><th:block th:each="pick : ${rec.items}"><article th:replace="~{catalog :: card(${pick.article},${pick.reasonCode},${rec.requestId})}"></article></th:block></div>
+</section>
+
+<div th:fragment="shop" class="shop-page">
+  <section class="hero"><p class="eyebrow">THE NEW SEASON</p><h1>Pieces to make your own.</h1><p class="muted">Explore the collection, save favorites, and build your wardrobe.</p></section>
+  <section th:replace="~{catalog :: strip(${picks},'Picked for you',${picks?.fallback == true ? 'Popular pieces for this visit' : 'Picked based on this visit'})}"></section>
+  <section th:if="${picks == null or picks.items.isEmpty()}" class="discovery"><h2>Picked for you</h2><p class="muted">Browse the collection to discover more.</p></section>
+  <section th:replace="~{catalog :: strip(${personal},'Inspired by your activity',${personal?.fallback == true ? 'Trending favorites across the store' : 'Tailored to what you browse and save'})}"></section>
+  <section class="collection"><h2>Shop the collection</h2>
+    <form class="filters" action="/shop" method="get"><input type="hidden" name="q" th:value="${filters['q']}">
+      <select name="category" aria-label="Category"><option value="">All categories</option>
+        <option th:each="c : ${categories}" th:value="${c.categoryId}" th:text="${c.name}" th:selected="${filters['category'] == c.categoryId}"></option></select>
+      <select name="sort" aria-label="Sort products"><option value="">Default order</option>
+        <option value="NEWEST" th:selected="${filters['sort']=='NEWEST'}">Newest</option><option value="BEST_SELLING" th:selected="${filters['sort']=='BEST_SELLING'}">Best selling</option>
+        <option value="PRICE_ASC" th:selected="${filters['sort']=='PRICE_ASC'}">Price: low to high</option><option value="PRICE_DESC" th:selected="${filters['sort']=='PRICE_DESC'}">Price: high to low</option>
+        <option value="NAME" th:selected="${filters['sort']=='NAME'}">Name: A–Z</option></select>
+      <input name="brand" placeholder="Brand" aria-label="Brand" th:value="${filters['brand']}"><input name="size" placeholder="Size (M, L…)" aria-label="Size" th:value="${filters['size']}">
+      <input name="color" placeholder="Color" aria-label="Color" th:value="${filters['color']}"><input name="min_price" type="number" min="0" placeholder="Min ₫" aria-label="Minimum price" th:value="${filters['min_price']}">
+      <input name="max_price" type="number" min="0" placeholder="Max ₫" aria-label="Maximum price" th:value="${filters['max_price']}">
+      <div class="row"><button class="primary">Apply</button><a class="button" th:href="@{/shop(q=${filters['q']})}">Clear</a></div>
+    </form>
+    <div class="grid" id="products"><th:block th:each="item : ${products}"><article th:replace="~{catalog :: card(${item},null,null)}"></article></th:block></div>
+    <p th:if="${products.isEmpty()}" class="muted">No products match your search or filters.</p><div th:if="${next}"><a class="button" th:href="${next}">Next page</a></div>
+  </section>
+</div>
+
+<div th:fragment="product" class="page-stack"><div><a class="button" href="/">← Back to shop</a></div>
+  <div class="details"><div class="gallery stack">
+    <div th:replace="~{catalog :: image(${images.isEmpty() ? null : images[photo]},${item.title})}"></div>
+    <div class="row" th:if="${images.size() > 1}"><a class="thumb" th:each="url,n : ${images}" th:href="@{/product(id=${item.articleId},photo=${n.index},sku=${selected?.skuId},rec=${rec})}">
+      <div th:replace="~{catalog :: image(${url},${item.title})}"></div></a></div>
+  </div><div class="info">
+    <p class="eyebrow" th:text="${item.brand}"></p><h1 th:text="${item.title}"></h1><p class="price" th:text="${@display.money(selected != null ? selected.price : item.price)}"></p>
+    <p th:if="${item.category}" class="muted" th:text="|Category · ${item.category.name}|"></p><p th:text="${item.description}"></p>
+    <p class="stock" th:text="${selected == null ? 'Currently unavailable' : selected.availableQuantity + ' available in this variant'}"></p>
+    <h3>Select size &amp; color</h3><div class="row"><th:block th:each="s : ${item.skus}">
+      <a th:if="${s.availableQuantity > 0 and s.availability == 'IN_STOCK'}" class="button chip" th:attr="aria-pressed=${s == selected}" th:href="@{/product(id=${item.articleId},sku=${s.skuId},photo=${photo},rec=${rec})}" th:text="|${s.size} · ${s.color}|"></a>
+      <button th:unless="${s.availableQuantity > 0 and s.availability == 'IN_STOCK'}" disabled th:text="|${s.size} · ${s.color}|"></button></th:block></div>
+    <form th:if="${shopper and selected != null and item.purchasable}" th:action="@{/cart/item}" method="post" class="stack">
+      <input type="hidden" name="sku" th:value="${selected.skuId}"><input type="hidden" name="existing" th:value="${existing}">
+      <input type="hidden" name="revision" th:value="${basket.revision}"><input type="hidden" name="key" th:value="${@display.key()}"><input type="hidden" name="back" th:value="${returnTo}">
+      <label class="row">Quantity <input type="number" name="quantity" min="1" th:max="${remaining}" value="1" required></label>
+      <div class="row"><button class="primary" th:disabled="${remaining == 0}">Add to cart</button><a th:if="${notice}" class="link" href="/cart">View cart</a></div>
+    </form>
+    <form th:if="${shopper}" th:action="@{/favorite}" method="post" th:with="on=${savedIds.contains(item.articleId)}">
+      <input type="hidden" name="id" th:value="${item.articleId}"><input type="hidden" name="save" th:value="${!on}"><input type="hidden" name="back" th:value="${returnTo}"><button th:text="${on ? '♥ Saved in favorites' : '♡ Save to favorites'}"></button>
+    </form>
+  </div></div><hr><section th:replace="~{catalog :: strip(${related},'Related pieces',null)}"></section>
+  <section class="discovery" th:unless="${similar.isEmpty()}"><h2>Similar products</h2><div class="grid compact"><th:block th:each="s : ${similar}"><article th:replace="~{catalog :: card(${s},null,null)}"></article></th:block></div></section>
+</div>
+
+<div th:fragment="favorites" class="page-stack"><div class="heading"><div><h1>Favorites</h1><p class="muted" th:text="${saved.isEmpty() ? 'Save items to revisit or add to your cart anytime.' : saved.size() + (saved.size()==1 ? ' saved piece' : ' saved pieces')}"></p></div><a class="button" href="/favorites">Refresh</a></div>
+  <section class="card" th:if="${saved.isEmpty()}"><h3>No saved pieces yet.</h3><p class="muted">Tap the heart on any item while browsing to keep it here for later.</p><a class="button primary" href="/">Explore the collection</a></section>
+  <div class="grid"><th:block th:each="item : ${saved}"><article th:replace="~{catalog :: card(${item},null,null)}"></article></th:block></div>
+</div>
+</body></html>

@@ -1,0 +1,65 @@
+<!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
+<div th:fragment="cart" class="page-stack">
+  <div class="heading"><h1>Your shopping cart</h1><a class="button" href="/cart">Refresh</a></div>
+  <section class="card" th:if="${cart.lines.isEmpty()}"><h3>Your cart is empty.</h3><p class="muted">Browse the collection and select a size to add pieces to your cart.</p><a class="button primary" href="/">Shop the collection</a></section>
+  <section class="card cart-line" th:each="line : ${cart.lines}"><div class="row split">
+    <div class="stack"><a class="link" th:href="@{/product(id=${line.articleId})}" th:text="${line.title}"></a><span class="muted" th:text="|${@display.money(line.unitPrice)} each|"></span>
+      <p th:unless="${line.purchasable}" class="inline-error">Currently unavailable — remove to continue</p></div>
+    <form class="row" method="post" th:action="@{/cart/item}"><input type="hidden" name="sku" th:value="${line.skuId}"><input type="hidden" name="revision" th:value="${cart.revision}">
+      <input type="hidden" name="key" th:value="${@display.key()}"><input type="hidden" name="back" value="/cart">
+      <button class="qty" name="quantity" th:value="${line.quantity - 1}">−</button><span class="qty-value" th:text="${line.quantity}"></span>
+      <button class="qty" name="quantity" th:value="${line.quantity + 1}" th:disabled="${line.quantity >= 99 or !line.purchasable}">+</button>
+      <span class="price" th:text="${@display.money(line.lineTotal)}"></span><button name="quantity" value="0" class="danger">Remove</button>
+    </form></div></section>
+  <section class="card summary" th:unless="${cart.lines.isEmpty()}"><div class="heading"><h3>Estimated total</h3><span class="price" th:text="${@display.money(cart.total)}"></span></div>
+    <p class="muted" th:text="${blocked ? 'Remove unavailable items before checking out.' : user == null ? 'Sign in at checkout to merge your guest cart.' : 'Shipping fee and voucher discounts will be calculated at checkout.'}"></p>
+    <a th:unless="${blocked}" class="button primary" th:href="${user == null} ? @{/login(next='checkout')} : @{/checkout}" th:text="${user == null ? 'Sign in to checkout' : 'Proceed to checkout'}"></a></section>
+  <hr><section th:replace="~{catalog :: strip(${cartPicks},'Complete the look',null)}"></section>
+</div>
+<div th:fragment="checkout" class="page-stack checkout">
+  <div class="heading"><a class="button" href="/cart">← Back to cart</a><a class="button" href="/checkout">Refresh quote</a></div><h1>Checkout</h1>
+  <section class="card"><h2>Order summary</h2><div class="row split" th:each="line : ${cart.lines}"><span th:text="|${line.title} × ${line.quantity}|"></span><span th:text="${@display.money(line.lineTotal)}"></span></div>
+    <hr><div class="row split"><span>Cart subtotal</span><strong th:text="${@display.money(cart.total)}"></strong></div><p class="muted" th:text="${cart.lines.isEmpty() ? 'Your cart is empty.' : 'Quote valid until ' + cart.quoteExpiresAt + ' · Demo checkout mode'}"></p></section>
+  <form class="card" th:action="@{/checkout}" method="post"><h2>Shipping &amp; payment</h2>
+    <input type="hidden" name="back" value="/checkout"><input type="hidden" name="revision" th:value="${cart.revision}"><input type="hidden" name="quote" th:value="${cart.quoteToken}"><input type="hidden" name="key" th:value="${@display.key()}">
+    <label class="field">Receiver name<input name="receiver" th:value="${user.fullName}" required></label><label class="field">Phone number<input type="tel" name="phone" pattern="0[0-9]{9}" th:value="${user.phone}" required></label>
+    <label class="field">Street address<input name="street" required></label><label class="field">City<input name="city" required></label>
+    <label class="field">Payment method<select name="payment"><option value="COD">Cash on delivery (COD)</option><option value="CARD">Card (Demo gateway)</option><option value="E_WALLET">E-Wallet (Demo gateway)</option></select></label>
+    <label class="field">Voucher code (optional)<input name="voucher" placeholder="Optional voucher code (e.g. WELCOME10)"></label><button class="primary" th:disabled="${blocked}">Place order</button>
+  </form>
+</div>
+<th:block th:fragment="ordersHeader">
+  <div class="heading"><div><h1>Orders &amp; refunds</h1><p class="muted">Track deliveries, manage pending orders, and view refund updates.</p></div><a class="button" th:href="${path}">Refresh</a></div>
+  <div class="row"><a class="button" th:classappend="${screen == 'orders' ? 'primary' : ''}" href="/orders">My orders</a><a class="button" th:classappend="${screen == 'refunds' ? 'primary' : ''}" href="/refunds">Refund requests</a></div>
+</th:block>
+<div th:fragment="orders" class="page-stack"><th:block th:replace="~{commerce :: ordersHeader}"></th:block>
+  <section class="card order-list" th:if="${orders.items.isEmpty()}"><h3>No orders yet.</h3><a class="button primary" href="/">Shop the collection</a></section>
+  <section class="card order-list" th:each="o : ${orders.items}"><div class="heading"><div class="stack"><h3 th:text="|Order #${o.orderId}|"></h3>
+    <div class="row"><span class="badge" th:text="${o.status}"></span><span class="badge" th:text="${o.paymentStatus}"></span><span class="badge" th:text="${o.mode}"></span></div><p class="muted" th:text="|${o.paymentMethod} · ${o.createdAt}|"></p></div>
+    <div class="stack"><strong class="price" th:text="${@display.money(o.total)}"></strong><a class="button" th:href="@{/order(id=${o.orderId})}">View details</a></div></div></section>
+  <div th:if="${orders.nextCursor}"><a class="button" th:href="@{/orders(cursor=${orders.nextCursor})}">More orders</a></div>
+</div>
+<div th:fragment="refunds" class="page-stack"><th:block th:replace="~{commerce :: ordersHeader}"></th:block>
+  <section th:if="${refunds.isEmpty()}" class="card order-list"><h3>No refund requests.</h3><p class="muted">Delivered orders can be refunded from their order detail page.</p></section>
+  <section class="card order-list" th:each="r : ${refunds}"><div class="heading"><h3 th:text="|Refund #${r.refundId}|"></h3><span class="badge" th:text="${r.status}"></span><strong th:text="${@display.money(r.amount)}"></strong></div>
+    <a class="link" th:href="@{/order(id=${r.orderId})}" th:text="|Order #${r.orderId}|"></a><p th:text="|Reason: ${r.reason}|"></p><p class="muted" th:text="${r.createdAt}"></p><p th:if="${r.note}" th:text="${r.note}"></p></section>
+</div>
+<div th:fragment="order" class="page-stack order-list" th:with="confirmed=${path == '/confirmation'}">
+  <div class="heading" th:unless="${confirmed}"><a class="button" href="/orders">← Back to orders</a><a class="button" th:href="@{/order(id=${order.orderId})}">Refresh order</a></div>
+  <section class="card"><th:block th:if="${confirmed}"><span class="badge green" th:text="|Order confirmed · ${order.mode}|"></span><h1>Thank you for your order!</h1></th:block>
+    <h2 th:text="|Order #${order.orderId}|"></h2><div class="row"><span class="badge" th:text="${order.status}"></span><span class="badge" th:text="${order.paymentStatus}"></span><span class="badge" th:text="${order.mode}"></span></div>
+    <p class="muted" th:text="|${order.createdAt} · ${order.paymentMethod}|"></p><hr><h3>Items</h3>
+    <div class="row split" th:each="line : ${order.lines}"><a class="link" th:href="@{/product(id=${line.articleId})}" th:text="|${line.title} × ${line.quantity}|"></a><span th:text="${@display.money(line.lineTotal)}"></span></div>
+    <hr><div class="row split"><span>Subtotal</span><span th:text="${@display.money(order.subtotal)}"></span></div><div class="row split"><span th:text="${order.voucherCode == null ? 'Discount' : 'Discount (' + order.voucherCode + ')'}"></span><span th:text="${@display.money(order.discount)}"></span></div>
+    <div class="row split"><span>Shipping</span><span th:text="${@display.money(order.shippingFee)}"></span></div><div class="row split"><strong>Total</strong><strong th:text="${@display.money(order.total)}"></strong></div>
+    <th:block th:if="${order.shippingAddress}"><h3>Shipping address</h3><p th:text="${order.shippingAddress}"></p></th:block>
+    <th:block th:if="${order.shipment}"><h3>Shipment tracking</h3><p th:text="|${order.shipment.carrier} · Tracking #${order.shipment.trackingNumber}|"></p></th:block>
+  </section>
+  <div th:if="${confirmed}" class="row"><a class="button primary" href="/orders">View my orders</a><a class="button" href="/">Continue shopping</a></div>
+  <form th:unless="${confirmed}" th:action="@{/order/action}" method="post" class="stack" th:with="status=${order.status.name()},pay=${order.paymentStatus.name()}">
+    <input type="hidden" name="id" th:value="${order.orderId}"><input type="hidden" name="back" th:value="${returnTo}">
+    <button th:if="${status == 'PENDING' and order.paymentMethod.name() != 'COD' and (pay == 'UNPAID' or pay == 'FAILED')}" name="action" value="payment">Retry payment</button>
+    <details th:if="${(status == 'PENDING' or status == 'CONFIRMED') and pay != 'PROCESSING' and pay != 'REFUNDING'}"><summary class="button danger">Cancel order</summary><p>Cancel this order?</p><button class="danger" name="action" value="cancel">Confirm cancel</button></details>
+    <th:block th:if="${status == 'DELIVERED'}"><h3>Request a refund</h3><label class="field">Reason<input name="reason" required></label><button name="action" value="refund">Submit refund request</button></th:block>
+  </form>
+</div></body></html>
