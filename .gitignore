@@ -11,6 +11,7 @@ out/
 .project
 .settings/
 .vscode/
+.vscode/launch.json
 
 # Environment and secrets
 .env
