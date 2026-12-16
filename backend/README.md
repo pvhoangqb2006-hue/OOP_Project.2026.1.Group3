@@ -189,10 +189,13 @@ in the `public` schema.
   order. Each article must have one price shared by those variants. The API
   preserves article IDs and SKUs. Future starts insert missing articles and
   preserve edits made through the backend.
-- Set `FASHION_CATALOG_IMAGE_BASE_URL` to an HTTP(S) server that serves the
-  dataset files using their stored relative paths. Imported products have
-  empty image lists when the variable is absent. Set it before the initial
-  import if image URLs are needed.
+- The importer uses full HTTP(S) URLs in `product_images.image_path` directly.
+  For dataset files stored as relative paths, set `FASHION_CATALOG_IMAGE_BASE_URL`
+  to the browser-accessible HTTP(S) directory serving those files.
+  Image order follows `display_order`; the first image is the thumbnail.
+  Restart with catalog import enabled to fill missing images for already
+  imported products within the import limit. Products with an existing
+  gallery keep it.
 - Set `FASHION_DEMO_SEED=true`, `FASHION_DEMO_ADMIN_EMAIL`, and
   `FASHION_DEMO_ADMIN_PASSWORD` to bootstrap a manager. In the PostgreSQL
   profile this creates only the manager, and a restart with the same email

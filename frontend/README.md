@@ -18,7 +18,11 @@ If port 8080 is busy, the demo uses a free local port and prints its URL. Use `-
 
 ## Run against an existing database
 
-Configure `DB_URL`, `DB_USER`, and `DB_PASSWORD` as described in the backend guide, then run `python main.py` from the repository root. Python forwards the Java-rendered pages, form submissions, and REST API through the same local port. The [API contract](http://127.0.0.1:8080/openapi.yaml) is available with either launcher. The existing `python main.py --local-demo` command also starts the Java demo.
+Configure `DB_URL`, `DB_USER`, and `DB_PASSWORD` as described in the backend guide, then run `python main.py` from the repository root. Python forwards the Java-rendered pages, form submissions, and REST API through the same local port. The catalog uses image URLs from PostgreSQL when catalog import is enabled.
+Set `FASHION_CATALOG_IMAGE_BASE_URL` if the database stores paths relative
+to an image host.
+
+The [API contract](http://127.0.0.1:8080/openapi.yaml) is available with either launcher. The existing `python main.py --local-demo` command also starts the Java demo.
 
 ## JavaFX desktop client
 

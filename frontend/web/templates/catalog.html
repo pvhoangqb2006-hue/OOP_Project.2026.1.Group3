@@ -1,5 +1,5 @@
 <!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
-<div class="image" th:fragment="image(url,title)"><img th:if="${url != null and !url.isBlank()}" th:src="${url}" th:alt="${title}"><span th:unless="${url != null and !url.isBlank()}">No image</span></div>
+<div class="image" th:fragment="image(url,title)"><img th:if="${url != null and !url.isBlank()}" th:src="${url}" th:alt="${title}" loading="lazy" decoding="async"><span th:unless="${url != null and !url.isBlank()}">No image</span></div>
 
 <article class="product" th:fragment="card(item,reason,rec)">
   <a th:href="@{/product(id=${item.articleId},rec=${rec})}">
