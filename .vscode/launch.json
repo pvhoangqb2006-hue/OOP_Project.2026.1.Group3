@@ -3,30 +3,36 @@
   "configurations": [
     {
       "type": "java",
-      "name": "Fashion Store Demo (Local PostgreSQL)",
+      "name": "Fashion Store Web Demo",
       "request": "launch",
-      "mainClass": "group3.frontend.demo",
+      "mainClass": "group3.web.demo",
       "projectName": "frontend",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal"
     },
     {
       "type": "java",
-      "name": "FashionStoreLauncher",
+      "name": "Fashion Store Web Preview",
       "request": "launch",
-      "mainClass": "group3.frontend.FashionStoreLauncher",
-      "projectName": "frontend"
+      "mainClass": "group3.web.WebPreview",
+      "projectName": "frontend",
+      "cwd": "${workspaceFolder}",
+      "args": ["${input:webPreviewScreen}"],
+      "console": "integratedTerminal"
     },
     {
       "type": "java",
-      "name": "FashionStoreClientApp",
+      "name": "Fashion Store Web Demo (Local PostgreSQL)",
       "request": "launch",
-      "mainClass": "group3.frontend.FashionStoreClientApp",
-      "projectName": "frontend"
+      "mainClass": "group3.web.demo",
+      "projectName": "frontend",
+      "cwd": "${workspaceFolder}",
+      "args": ["--postgres"],
+      "console": "integratedTerminal"
     },
     {
       "type": "java",
-      "name": "FashionStoreApplication",
+      "name": "Backend REST API",
       "request": "launch",
       "mainClass": "group3.FashionStoreApplication",
       "projectName": "backend"
@@ -40,6 +46,18 @@
       "console": "integratedTerminal",
       "encoding": "UTF-8",
       "vmArgs": "-Dfile.encoding=UTF-8 -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "webPreviewScreen",
+      "type": "pickString",
+      "description": "Select a storefront screen",
+      "default": "product",
+      "options": [
+        "shop", "product", "favorites", "cart", "login", "register", "checkout",
+        "account", "orders", "order", "confirmation", "refunds", "problem"
+      ]
     }
   ]
 }

@@ -89,7 +89,7 @@ Ngày báo cáo dùng UTC giống service hiện tại; màn hình ghi rõ UTC.
 # Một phương thức test
 .\mvnw.cmd "-Dtest=OrderCheckoutTests#codCheckoutReservesStockAndKeepsPaymentUnpaidUntilDelivery" test
 
-# Toàn bộ test và đóng gói ứng dụng web
+# Toàn bộ test và đóng gói backend
 .\mvnw.cmd verify
 ```
 

@@ -63,7 +63,7 @@ Từ thư mục `backend/`, cài Java 25 và cấu hình `JAVA_HOME`:
 .\mvnw.cmd clean verify
 ```
 
-Linux/macOS dùng `./mvnw`. Ứng dụng mở ở `http://localhost:8080`; Maven tạo executable JAR trong `target/`.
+Linux và macOS dùng `./mvnw`. REST API chạy ở `http://localhost:8080`. Maven tạo file chạy backend `target/fashion-store-backend-exec.jar`. Xem [hướng dẫn frontend](../frontend/README.md) để mở demo web.
 
 Profile mặc định **demo** lưu dữ liệu trong RAM. Để dùng PostgreSQL và mở giao diện trình duyệt, cấu hình kết nối rồi chạy `python main.py` ở gốc repo. Chế độ `--local-demo` của launcher dùng PostgreSQL mẫu trên Docker. Cả hai profile dùng gateway thanh toán và vận chuyển giả lập.
 
@@ -175,7 +175,7 @@ export SPRING_PROFILES_ACTIVE=postgres
 export DB_URL=jdbc:postgresql://localhost:5432/fashion_store
 export DB_USER=fashion_backend
 # Supply DB_PASSWORD through your environment or secret manager.
-java -jar backend/target/backend-0.0.1-SNAPSHOT.jar
+java -jar backend/target/fashion-store-backend-exec.jar
 ```
 
 Grant the runtime role `SELECT` and `UPDATE` on `public.backend_store_state`.

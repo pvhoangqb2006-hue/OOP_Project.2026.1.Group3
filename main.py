@@ -1,4 +1,4 @@
-"""Serve the JavaFX storefront's web port and its /api/v1 API on one local origin."""
+"""Serve the web storefront and its /api/v1 API on one local origin."""
 import argparse
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +18,8 @@ import webbrowser
 
 ROOT = Path(__file__).resolve().parent
 API_PATH = "/api/v1"
-DEMO_SOURCE = ROOT / "frontend/src/main/java/group3/frontend/demo.java"
+DEMO_SOURCE = ROOT / "frontend/src/main/java/group3/web/demo.java"
+WEB_JAR = ROOT / "frontend/target/fashion-store-web.jar"
 WINDOWS = os.name == "nt"
 
 
@@ -93,7 +94,7 @@ def main():
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--port", type=int, help="Storefront port (default: 8080).")
     parser.add_argument("--local-demo", action="store_true",
-                        help="Start the local Docker database with sample products.")
+                        help="Start the in-memory storefront with sample products.")
     args = parser.parse_args()
     env = os.environ.copy()
     if args.local_demo:
@@ -104,13 +105,12 @@ def main():
             command.append("--no-browser")
         return subprocess.call(command, cwd=ROOT)
     if not env.get("DB_URL") or not env.get("DB_USER"):
-        raise ValueError("Set DB_URL and DB_USER, or run python main.py --local-demo for a local database.")
+        raise ValueError("Set DB_URL and DB_USER, or run python main.py --local-demo for in-memory demo data.")
     wrapper = ROOT / "backend" / ("mvnw.cmd" if WINDOWS else "mvnw")
-    subprocess.run([str(wrapper), "-ntp", "-f", "backend/pom.xml", "-DskipTests", "clean", "package"],
+    subprocess.run([str(wrapper), "-ntp", "-pl", "frontend", "-am", "-DskipTests", "package"],
                    cwd=ROOT, check=True)
-    jars = list((ROOT / "backend/target").glob("backend-*.jar"))
-    if len(jars) != 1:
-        raise ValueError("Expected one backend application JAR. Clean backend/target and rebuild.")
+    if not WEB_JAR.is_file():
+        raise ValueError(f"Missing web application JAR: {WEB_JAR}")
     settings = subprocess.check_output(["java", "-XshowSettings:properties", "-version"],
                                        stderr=subprocess.STDOUT, text=True)
     java_home = re.search(r"^\s*java\.home = (.+)$", settings, re.M).group(1).strip()
@@ -122,7 +122,7 @@ def main():
             gateway.backend_port = probe.getsockname()[1]
         url = f"http://127.0.0.1:{gateway.server_port}"
         server = subprocess.Popen([
-            str(java), "-Duser.timezone=UTC", "-jar", str(jars[0]),
+            str(java), "-Duser.timezone=UTC", "-jar", str(WEB_JAR),
             "--spring.profiles.active=postgres", "--server.address=127.0.0.1",
             f"--server.port={gateway.backend_port}",
         ], env=env, cwd=ROOT)

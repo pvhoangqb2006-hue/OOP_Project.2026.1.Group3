@@ -1,0 +1,26 @@
+<!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
+<div th:fragment="product" class="page-stack" th:with="item=${page.item},selected=${page.selected},images=${page.gallery.images},photo=${page.gallery.photo},rec=${page.recommendationId},addToCart=${page.addToCart}"><div><a class="button" href="/">← Back to shop</a></div>
+  <div class="details"><div class="gallery stack">
+    <div th:replace="~{catalog :: image(${page.gallery.currentImage()},${item.title})}"></div>
+    <div class="row" th:if="${images.size() > 1}"><a class="thumb" th:each="url,n : ${images}" th:href="@{/product(id=${item.articleId},photo=${n.index},sku=${selected?.skuId},rec=${rec})}">
+      <div th:replace="~{catalog :: image(${url},${item.title})}"></div></a></div>
+  </div><div class="info">
+    <p class="eyebrow" th:text="${item.brand}"></p><h1 th:text="${item.title}"></h1><p class="price" th:text="${@display.money(selected != null ? selected.price : item.price)}"></p>
+    <p th:if="${item.category}" class="muted" th:text="|Category · ${item.category.name}|"></p><p th:text="${item.description}"></p>
+    <p class="stock" th:text="${selected == null ? 'Currently unavailable' : selected.availableQuantity + ' available in this variant'}"></p>
+    <h3>Select size &amp; color</h3><div class="row"><th:block th:each="s : ${item.skus}">
+      <a th:if="${s.availableQuantity > 0 and s.availability == 'IN_STOCK'}" class="button chip" th:attr="aria-pressed=${s == selected}" th:href="@{/product(id=${item.articleId},sku=${s.skuId},photo=${photo},rec=${rec})}" th:text="|${s.size} · ${s.color}|"></a>
+      <button th:unless="${s.availableQuantity > 0 and s.availability == 'IN_STOCK'}" disabled th:text="|${s.size} · ${s.color}|"></button></th:block></div>
+    <form th:if="${addToCart != null}" th:action="@{/cart/item}" method="post" class="stack">
+      <input type="hidden" name="sku" th:value="${addToCart.sku}"><input type="hidden" name="existing" th:value="${addToCart.existing}">
+      <input type="hidden" name="revision" th:value="${addToCart.revision}"><input type="hidden" name="key" th:value="${addToCart.key}"><input type="hidden" name="back" th:value="${layout.returnTo}">
+      <label class="row">Quantity <input type="number" name="quantity" min="1" th:max="${addToCart.remaining}" value="1" required></label>
+      <div class="row"><button class="primary" th:disabled="${addToCart.remaining == 0}">Add to cart</button><a th:if="${notice}" class="link" href="/cart">View cart</a></div>
+    </form>
+    <form th:if="${layout.shopper()}" th:action="@{/favorite}" method="post" th:with="on=${layout.savedIds.contains(item.articleId)}">
+      <input type="hidden" name="id" th:value="${item.articleId}"><input type="hidden" name="save" th:value="${!on}"><input type="hidden" name="back" th:value="${layout.returnTo}"><button th:text="${on ? '♥ Saved in favorites' : '♡ Save to favorites'}"></button>
+    </form>
+  </div></div><hr><section th:replace="~{catalog :: strip(${page.related},'Related pieces',null)}"></section>
+  <section class="discovery" th:unless="${page.similar.isEmpty()}"><h2>Similar products</h2><div class="grid compact"><th:block th:each="s : ${page.similar}"><article th:replace="~{catalog :: card(${s},null,null)}"></article></th:block></div></section>
+</div>
+</body></html>

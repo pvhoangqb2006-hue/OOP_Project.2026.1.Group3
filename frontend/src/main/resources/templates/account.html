@@ -1,0 +1,25 @@
+<!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
+<form th:fragment="auth" class="card auth-form" th:classappend="${register ? 'register' : ''}" th:action="${register} ? @{/register} : @{/login}" method="post">
+  <h2 th:text="${register ? 'Create your account' : 'Welcome back'}"></h2>
+  <p class="muted" th:text="${register ? 'Your guest cart and favorites will automatically merge once you join.' : 'Sign in to access your profile, orders, and saved shopping activity.'}"></p>
+  <input type="hidden" name="next" th:value="${next}"><input type="hidden" name="back" th:value="${layout.returnTo}">
+  <label class="field" th:if="${register}">Full name<input name="fullName" autocomplete="name" placeholder="Nguyen Van A" required></label>
+  <label class="field">Email<input type="email" name="email" autocomplete="username" placeholder="you@example.com" required></label>
+  <label class="field" th:if="${register}">Phone number<input type="tel" name="phone" pattern="0[0-9]{9}" placeholder="0901000003" required></label>
+  <label class="field">Password<input type="password" name="password" th:autocomplete="${register ? 'new-password' : 'current-password'}" th:minlength="${register ? 6 : 1}" required></label>
+  <label class="field" th:if="${register}">Confirm password<input type="password" autocomplete="new-password" name="confirm" required></label>
+  <div class="row end"><a class="button" href="/">Back to shop</a><button class="primary" th:text="${register ? 'Create account' : 'Sign in'}"></button></div>
+  <a class="link" th:href="${register} ? @{/login(next=${next})} : @{/register(next=${next})}" th:text="${register ? 'Already have an account? Sign in' : 'New here? Create an account'}"></a>
+</form>
+<div th:fragment="account" class="page-stack account" th:with="user=${layout.user}">
+  <section class="card"><div class="heading"><div class="stack"><h1 th:text="${user.fullName}"></h1><p class="muted" th:text="${user.email}"></p>
+    <div class="row"><span class="badge dark" th:text="${user.role}"></span><span class="badge green" th:text="${user.status}"></span></div></div>
+    <div class="row"><a class="button" href="/account">Refresh</a><form th:action="@{/logout}" method="post"><button class="danger">Sign out</button></form></div></div></section>
+  <form class="card" th:action="@{/account/profile}" method="post"><h2>Personal information</h2><p class="muted">Keep your contact details up to date for deliveries.</p>
+    <input type="hidden" name="back" value="/account"><label class="field">Full name<input name="fullName" th:value="${user.fullName}" required></label>
+    <label class="field">Phone number<input type="tel" name="phone" pattern="0[0-9]{9}" th:value="${user.phone}" required></label><button class="primary">Save changes</button></form>
+  <form class="card" th:action="@{/account/password}" method="post"><h2>Security &amp; password</h2><p class="muted">Changing your password rotates your session ID automatically for security.</p>
+    <input type="hidden" name="back" value="/account"><label class="field">Current password<input type="password" name="oldPassword" autocomplete="current-password" required></label>
+    <label class="field">New password<input type="password" name="password" autocomplete="new-password" minlength="6" required></label>
+    <label class="field">Confirm new password<input type="password" name="confirm" autocomplete="new-password" required></label><button class="primary">Update password</button></form>
+</div></body></html>

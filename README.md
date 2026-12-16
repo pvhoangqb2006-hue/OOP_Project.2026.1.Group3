@@ -4,19 +4,19 @@ A fashion e-commerce platform with an integrated recommendation system, designed
 
 ## Chạy cửa hàng trên trình duyệt
 
-Để chạy thử với PostgreSQL cục bộ, cài JDK 25, mở Docker Desktop và chạy từ gốc repo:
+Cài JDK 25 rồi chạy từ gốc repo.
 
 ```sh
-java frontend/src/main/java/group3/frontend/demo.java
+java frontend/src/main/java/group3/web/demo.java
 ```
 
-Trong VS Code, mở thư mục gốc của dự án rồi chọn **Fashion Store Demo (Local PostgreSQL)** trong **Run and Debug**.
+Demo mở cửa hàng ở [http://127.0.0.1:8080](http://127.0.0.1:8080) với dữ liệu mẫu trong bộ nhớ. Nếu cổng đã được sử dụng, launcher chọn cổng trống rồi in URL trong terminal. Chọn **Fashion Store Web Demo** trong VS Code hoặc dùng `python main.py --local-demo` để khởi động cùng chế độ.
 
-Launcher tự cấu hình URL, tài khoản và mật khẩu cho database mẫu, khởi động PostgreSQL ở cổng local 55432, nạp 12 sản phẩm và mở cửa hàng tại `http://127.0.0.1:8080`. Giữ file mật khẩu `.env.fashion-local` cùng volume để dùng lại dữ liệu. Nếu cổng 8080 đang được sử dụng, launcher tự chọn cổng trống và in URL trong terminal. Dùng `--port 8082` để chọn cổng web hoặc `--no-browser` để chạy trên terminal. Nhấn Ctrl+C để dừng web.
+Để mở thẳng một màn hình với dữ liệu mẫu, chạy `java frontend/src/main/java/group3/web/WebPreview.java product` hoặc chọn **Fashion Store Web Preview** trong VS Code. [Hướng dẫn frontend](frontend/README.md) liệt kê các màn hình và tùy chọn chạy.
 
-Để dùng PostgreSQL có sẵn, đặt `DB_URL` (JDBC), `DB_USER` và `DB_PASSWORD` rồi chạy `python main.py`. Xem [hướng dẫn backend](backend/README.md#postgresql-profile) để áp dụng migration và cấu hình nhập catalog. Hợp đồng API nằm tại `/openapi.yaml`. Lệnh `python main.py --local-demo` cũng khởi động demo Java.
+Thêm `--postgres` vào lệnh chạy demo và mở Docker nếu cần dữ liệu mẫu lưu trên PostgreSQL. Để dùng PostgreSQL có sẵn, đặt `DB_URL` (JDBC), `DB_USER` và `DB_PASSWORD` rồi chạy `python main.py`. Xem [hướng dẫn backend](backend/README.md#postgresql-profile) để áp dụng migration và cấu hình nhập catalog. Hợp đồng API nằm tại `/openapi.yaml`.
 
-Giao diện trình duyệt dùng Spring MVC và Thymeleaf trong `frontend/web`, giữ thiết kế của ứng dụng JavaFX tại `frontend/src`. Trình duyệt có thể tìm sản phẩm, quản lý giỏ hàng, đặt đơn và cập nhật tài khoản khi tắt JavaScript. Thanh toán và giao hàng trong demo dùng gateway giả lập.
+Giao diện trình duyệt dùng Spring MVC với mã trong `frontend/src/main/java/group3/web` và template Thymeleaf trong `frontend/src/main/resources/templates`. Trình duyệt có thể tìm sản phẩm, quản lý giỏ hàng, đặt đơn và cập nhật tài khoản khi tắt JavaScript. Thanh toán và giao hàng trong demo dùng gateway giả lập.
 
 The four-person team works in [backend/](backend/README.md), [frontend/](frontend/README.md), and [database/](database/README.md). Backend design documents live in [backend/backend-design/](backend/backend-design/README.md); shared diagrams and documentation live in [docs/](docs/README.md).
 
@@ -389,10 +389,14 @@ fashion-ecommerce/
 │   ├── mvnw.cmd
 │   ├── .mvn/                    # Maven wrapper configuration
 │   └── README.md
-├── frontend/                    # Web client workspace
+├── frontend/                    # Maven web module
+│   ├── src/main/java/group3/web/
+│   ├── src/main/resources/      # Thymeleaf templates and browser assets
+│   └── pom.xml
 ├── database/                    # SQL, migrations and seed scripts when implemented
 ├── docs/                        # Shared documentation, use-case diagram and Astah source
 ├── .gitignore
+├── pom.xml                      # Maven reactor for backend and frontend
 └── README.md
 ```
 
@@ -414,7 +418,7 @@ cd backend
 .\mvnw.cmd clean test
 ```
 
-On Linux/macOS, use `./mvnw` inside `backend/`. Java 25 is required. The backend packages the browser client and serves the REST API. See the [frontend guide](frontend/README.md) to launch both through Python.
+On Linux and macOS, use `./mvnw` inside `backend/` for the REST service. From the repository root, run `.\backend\mvnw.cmd clean verify` on Windows or `./backend/mvnw clean verify` on Linux and macOS to build and test both Maven modules. The frontend packages the storefront and REST API together as `frontend/target/fashion-store-web.jar`. [Frontend guide](frontend/README.md)
 
 ---
 
