@@ -5,7 +5,10 @@ import java.io.IOException;
 import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.Inet4Address;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
+import java.net.SocketException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -40,6 +43,7 @@ public final class demo {
         Integer port = null;
         boolean openBrowser = true;
         boolean postgres = false;
+        boolean lan = false;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--port" -> {
@@ -48,9 +52,11 @@ public final class demo {
                 }
                 case "--no-browser" -> openBrowser = false;
                 case "--postgres" -> postgres = true;
+                case "--lan" -> lan = true;
                 case "--help", "-h" -> {
-                    System.out.println("Fashion Store Demo [--port NUMBER] [--no-browser] [--postgres]");
+                    System.out.println("Fashion Store Demo [--port NUMBER] [--no-browser] [--postgres] [--lan]");
                     System.out.println("Uses in-memory data by default. --postgres starts the local Docker database.");
+                    System.out.println("--lan allows connections from other devices (LAN or Tailscale).");
                     return;
                 }
                 default -> throw new IllegalArgumentException("Unknown argument: " + args[i]);
@@ -59,12 +65,15 @@ public final class demo {
         if (screen != null && postgres) {
             throw new IllegalArgumentException("WebPreview uses the in-memory demo database.");
         }
+        if (screen != null && lan) {
+            throw new IllegalArgumentException("WebPreview is local-only. Use demo --lan to share the storefront.");
+        }
         String source = System.getProperty("jdk.launcher.sourcefile");
         Path root = source == null ? Path.of("").toAbsolutePath() : Path.of(source).toAbsolutePath().getParent();
         while (root != null && !Files.isRegularFile(root.resolve("frontend/pom.xml"))) root = root.getParent();
         if (root == null) throw new IOException("Cannot find the Fashion Store Maven project.");
         try {
-            new demo(root).start(port, openBrowser, postgres, screen);
+            new demo(root).start(port, openBrowser, postgres, lan, screen);
         } catch (BindException occupied) {
             System.err.println(occupied.getMessage());
             System.exit(1);
@@ -105,26 +114,26 @@ public final class demo {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    private static int availablePort(int port) throws IOException {
+    private static int availablePort(String bindHost, int port) throws IOException {
         try (ServerSocket probe = new ServerSocket()) {
-            probe.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port));
+            probe.bind(new InetSocketAddress(InetAddress.getByName(bindHost), port));
             return probe.getLocalPort();
         }
     }
 
-    private static int defaultPort() throws IOException {
+    private static int defaultPort(String bindHost) throws IOException {
         try {
-            return availablePort(DEFAULT_PORT);
+            return availablePort(bindHost, DEFAULT_PORT);
         } catch (BindException occupied) {
-            int fallback = availablePort(0);
+            int fallback = availablePort(bindHost, 0);
             System.out.printf("Port %d is in use. Starting the demo on port %d.%n", DEFAULT_PORT, fallback);
             return fallback;
         }
     }
 
-    private static int explicitPort(int port) throws IOException {
+    private static int explicitPort(String bindHost, int port) throws IOException {
         try {
-            return availablePort(port);
+            return availablePort(bindHost, port);
         } catch (BindException occupied) {
             throw new BindException("Port " + port
                     + " is in use. Choose another port (for example --port 8082) or omit --port.");
@@ -146,9 +155,28 @@ public final class demo {
         env.putIfAbsent("FASHION_CATALOG_IMPORT_LIMIT", "100");
     }
 
-    private void start(Integer requestedPort, boolean openBrowser, boolean postgres, PreviewScreen screen)
+    private static void printNetworkUrls(int port) {
+        Set<String> hosts = new TreeSet<>();
+        try {
+            for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!network.isUp() || network.isLoopback()) continue;
+                for (InetAddress address : Collections.list(network.getInetAddresses())) {
+                    if (address instanceof Inet4Address && !address.isLoopbackAddress()) {
+                        hosts.add(address.getHostAddress());
+                    }
+                }
+            }
+        } catch (SocketException e) {
+            System.err.println("Cannot list network addresses: " + e.getMessage());
+        }
+        if (hosts.isEmpty()) hosts.add("<host-ip>");
+        for (String host : hosts) System.out.printf("LAN/Tailscale: http://%s:%d/%n", host, port);
+    }
+
+    private void start(Integer requestedPort, boolean openBrowser, boolean postgres, boolean lan, PreviewScreen screen)
             throws Exception {
-        int port = requestedPort == null ? defaultPort() : explicitPort(requestedPort);
+        String bindHost = lan ? "0.0.0.0" : "127.0.0.1";
+        int port = requestedPort == null ? defaultPort(bindHost) : explicitPort(bindHost, requestedPort);
         Path jar = buildWebSnapshot();
 
         String profile = postgres ? "postgres" : "demo";
@@ -164,7 +192,7 @@ public final class demo {
         URI origin = URI.create("http://127.0.0.1:" + port + "/");
         URI landing = origin;
         var command = new ArrayList<>(List.of(java, "-Duser.timezone=UTC", "-jar", jar.toString(),
-                "--server.address=127.0.0.1", "--server.port=" + port));
+                "--server.address=" + bindHost, "--server.port=" + port));
         if (!postgres) {
             // Cookies are scoped by hostname, so each local demo needs its own cookie names.
             command.add("--server.servlet.session.cookie.name=FASHION_DEMO_SESSION_" + port);
@@ -194,6 +222,7 @@ public final class demo {
         try {
             waitForCatalog(server, origin);
             System.out.println("Fashion Store: " + landing + " (Ctrl+C to stop)");
+            if (lan) printNetworkUrls(port);
             if (openBrowser && Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))
                 Desktop.getDesktop().browse(landing);
             int status = server.waitFor();

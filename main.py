@@ -1,4 +1,4 @@
-"""Serve the web storefront and its /api/v1 API on one local origin."""
+"""Serve the web storefront and its /api/v1 API on one HTTP origin."""
 import argparse
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -93,6 +93,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--port", type=int, help="Storefront port (default: 8080).")
+    parser.add_argument("--lan", action="store_true",
+                        help="Allow connections from other devices (LAN or Tailscale).")
     parser.add_argument("--local-demo", action="store_true",
                         help="Start the in-memory storefront with sample products.")
     args = parser.parse_args()
@@ -103,6 +105,8 @@ def main():
             command.extend(["--port", str(args.port)])
         if args.no_browser:
             command.append("--no-browser")
+        if args.lan:
+            command.append("--lan")
         return subprocess.call(command, cwd=ROOT)
     if not env.get("DB_URL") or not env.get("DB_USER"):
         raise ValueError("Set DB_URL and DB_USER, or run python main.py --local-demo for in-memory demo data.")
@@ -116,7 +120,8 @@ def main():
     java_home = re.search(r"^\s*java\.home = (.+)$", settings, re.M).group(1).strip()
     java = Path(java_home) / "bin" / ("java.exe" if WINDOWS else "java")
     port = 8080 if args.port is None else args.port
-    with ThreadingHTTPServer(("127.0.0.1", port), StorefrontHandler) as gateway:
+    bind_host = "0.0.0.0" if args.lan else "127.0.0.1"
+    with ThreadingHTTPServer((bind_host, port), StorefrontHandler) as gateway:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             gateway.backend_port = probe.getsockname()[1]
@@ -131,6 +136,8 @@ def main():
         try:
             wait_for_store(server, url, gateway.backend_port)
             print(f"Fashion Store: {url}  (Ctrl+C to stop)", flush=True)
+            if args.lan:
+                print(f"LAN/Tailscale: http://<host-ip>:{gateway.server_port}/", flush=True)
             print(f"Store API: {url}{API_PATH}  (contract: {url}/openapi.yaml)", flush=True)
             if not args.no_browser:
                 webbrowser.open(url)

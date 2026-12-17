@@ -12,6 +12,16 @@
     },
     {
       "type": "java",
+      "name": "Fashion Store Web Demo (LAN)",
+      "request": "launch",
+      "mainClass": "group3.web.demo",
+      "projectName": "frontend",
+      "cwd": "${workspaceFolder}",
+      "args": ["--lan"],
+      "console": "integratedTerminal"
+    },
+    {
+      "type": "java",
       "name": "Fashion Store Web Preview",
       "request": "launch",
       "mainClass": "group3.web.WebPreview",

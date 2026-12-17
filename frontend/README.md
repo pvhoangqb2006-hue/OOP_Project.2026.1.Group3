@@ -18,6 +18,20 @@ Lệnh trên build ứng dụng và mở [cửa hàng](http://127.0.0.1:8080) v�
 
 Trong VS Code, mở thư mục gốc rồi chọn **Fashion Store Web Demo** trong **Run and Debug**. Lệnh `python main.py --local-demo` cũng chạy demo trong bộ nhớ.
 
+## Kết nối qua LAN hoặc Tailscale
+
+Mặc định launcher chỉ lắng nghe trên `127.0.0.1`. Thêm `--lan` để cho phép máy khác truy cập cùng cửa hàng và REST API:
+
+```sh
+java frontend/src/main/java/group3/web/demo.java --lan --port 8080
+# Hoặc chạy cùng demo qua Python:
+python main.py --local-demo --lan --port 8080
+```
+
+Trong VS Code, chọn **Fashion Store Web Demo (LAN)**. Trên máy khách, mở `http://<IP-máy-chủ>:8080/` (IP LAN hoặc IP Tailscale của máy chạy ứng dụng). Nếu bỏ `--port`, dùng cổng thực tế được in trong terminal. Máy chủ vẫn có thể truy cập qua `http://127.0.0.1:8080/`.
+
+Trên Linux, dùng `hostname -I` để xem IP LAN hoặc `tailscale ip -4` để lấy IP Tailscale. Firewall và quyền truy cập Tailscale phải cho phép kết nối TCP tới cổng ứng dụng. Chỉ bật `--lan` trên mạng tin cậy: chế độ này lắng nghe trên mọi giao diện IPv4 (`0.0.0.0`) và dùng HTTP không mã hóa; không mở cổng ra Internet. WebPreview và PostgreSQL cục bộ vẫn chỉ truy cập được trên máy chủ.
+
 ## Xem trước từng màn hình
 
 Dùng một file [WebPreview.java](src/main/java/group3/web/WebPreview.java) và truyền tên màn hình. Ví dụ sau mở trang chi tiết của sản phẩm mẫu.
@@ -40,6 +54,8 @@ Preview tự chuẩn bị tài khoản, giỏ hàng hoặc đơn mẫu khi màn 
 Để dùng dữ liệu mẫu lưu qua các lần chạy, mở Docker rồi chạy `java frontend/src/main/java/group3/web/demo.java --postgres`. Launcher dùng PostgreSQL cục bộ ở cổng 55432 và lưu mật khẩu vào file Git-ignored `.env.fashion-local`. Giữ file đó cùng volume PostgreSQL để dùng lại dữ liệu.
 
 Để dùng PostgreSQL có sẵn, đặt `DB_URL`, `DB_USER` và `DB_PASSWORD` theo [hướng dẫn backend](../backend/README.md#postgresql-profile), rồi chạy `python main.py` từ gốc repo. Hợp đồng REST có tại `/openapi.yaml`.
+
+Cả `java frontend/src/main/java/group3/web/demo.java --postgres --lan` và `python main.py --lan` đều hỗ trợ chia sẻ cửa hàng qua mạng. Với launcher Python, chỉ cổng gateway được chia sẻ; tiến trình Java bên trong vẫn lắng nghe trên loopback.
 
 ## Build và kiểm thử
 

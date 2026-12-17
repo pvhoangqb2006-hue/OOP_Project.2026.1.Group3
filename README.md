@@ -12,6 +12,8 @@ java frontend/src/main/java/group3/web/demo.java
 
 Demo mở cửa hàng ở [http://127.0.0.1:8080](http://127.0.0.1:8080) với dữ liệu mẫu trong bộ nhớ. Nếu cổng đã được sử dụng, launcher chọn cổng trống rồi in URL trong terminal. Chọn **Fashion Store Web Demo** trong VS Code hoặc dùng `python main.py --local-demo` để khởi động cùng chế độ.
 
+Để chia sẻ cửa hàng qua LAN hoặc Tailscale, thêm `--lan` vào lệnh chạy (`java frontend/src/main/java/group3/web/demo.java --lan` hoặc `python main.py --local-demo --lan`), hoặc chọn **Fashion Store Web Demo (LAN)** trong VS Code. Máy khác truy cập `http://<IP-máy-chủ>:8080` (dùng cổng thực tế được in trong terminal). Xem [hướng dẫn kết nối LAN](frontend/README.md#kết-nối-qua-lan-hoặc-tailscale).
+
 Để mở thẳng một màn hình với dữ liệu mẫu, chạy `java frontend/src/main/java/group3/web/WebPreview.java product` hoặc chọn **Fashion Store Web Preview** trong VS Code. [Hướng dẫn frontend](frontend/README.md) liệt kê các màn hình và tùy chọn chạy.
 
 Thêm `--postgres` vào lệnh chạy demo và mở Docker nếu cần dữ liệu mẫu lưu trên PostgreSQL. Để dùng PostgreSQL có sẵn, đặt `DB_URL` (JDBC), `DB_USER` và `DB_PASSWORD` rồi chạy `python main.py`. Xem [hướng dẫn backend](backend/README.md#postgresql-profile) để áp dụng migration và cấu hình nhập catalog. Hợp đồng API nằm tại `/openapi.yaml`.

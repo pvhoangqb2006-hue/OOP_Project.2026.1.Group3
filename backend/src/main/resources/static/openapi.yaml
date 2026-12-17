@@ -16,7 +16,7 @@ info:
 
     Profile demo lưu dữ liệu trong RAM; thanh toán và vận chuyển là mô phỏng, mọi đơn mang mode DEMO.
 servers:
-  - url: http://localhost:8080
+  - url: /
 tags:
   - name: Session
     description: Phiên, đăng ký, đăng nhập và hồ sơ cá nhân
