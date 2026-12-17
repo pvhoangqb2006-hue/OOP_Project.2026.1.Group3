@@ -19,7 +19,7 @@ import org.springframework.core.env.Environment;
  * mặc định là bộ luật nội bộ; đặt fashion.recommendation.provider=http để gọi dịch vụ Python.
  */
 @Configuration
-@Profile("demo")
+@Profile({"demo", "postgres"})
 public class DemoIntegrationConfiguration {
   /**
    * Đăng ký cổng thanh toán mô phỏng.

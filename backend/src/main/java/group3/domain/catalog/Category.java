@@ -22,6 +22,11 @@ public class Category extends BaseEntity {
     this.name = Guard.notBlank(name, "Tên danh mục");
   }
 
+  public Category(String id, String name) {
+    super(id);
+    this.name = Guard.notBlank(name, "Tên danh mục");
+  }
+
   /**
    * Trả tên.
    */

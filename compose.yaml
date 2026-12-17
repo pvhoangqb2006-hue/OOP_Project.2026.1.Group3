@@ -1,0 +1,24 @@
+name: group3-fashion-store
+services:
+  database:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: fashion_store
+      POSTGRES_USER: fashion_local
+      POSTGRES_PASSWORD: ${FASHION_LOCAL_DB_PASSWORD:?Start with main.py}
+    ports:
+      - "127.0.0.1:${FASHION_DB_PORT:-55432}:5432"
+    volumes:
+      - store-data:/var/lib/postgresql
+      - ./database/migrations/V001__create_fashion_store.sql:/docker-entrypoint-initdb.d/001.sql:ro
+      - ./database/migrations/V002__complete_history_constraints.sql:/docker-entrypoint-initdb.d/002.sql:ro
+      - ./database/migrations/V003__retain_history_for_removed_products.sql:/docker-entrypoint-initdb.d/003.sql:ro
+      - ./database/migrations/V004__persist_backend_store.sql:/docker-entrypoint-initdb.d/004.sql:ro
+      - ./database/seed/local-storefront.sql:/docker-entrypoint-initdb.d/Z001__local_storefront.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "fashion_local", "-d", "fashion_store"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+volumes:
+  store-data:

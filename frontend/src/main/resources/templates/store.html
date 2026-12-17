@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fashion Store</title><link rel="stylesheet" href="/store.css"></head>
+<body>
+<header th:with="user=${layout.user},shopper=${layout.shopper()},cartQuantity=${layout.cartQuantity()}">
+  <div class="masthead">
+    <a class="brand" href="/">FASHION STORE</a>
+    <nav aria-label="Store">
+      <a href="/" th:attr="aria-current=${screen == 'shop' or screen == 'product' ? 'page' : null}">Shop</a>
+      <a href="/favorites" th:attr="aria-current=${screen == 'favorites' ? 'page' : null}" th:text="${layout.saved.isEmpty() ? 'Favorites' : 'Favorites (' + layout.saved.size() + ')'}">Favorites</a>
+      <a href="/cart" th:attr="aria-current=${screen == 'cart' or screen == 'checkout' ? 'page' : null}" th:text="${cartQuantity == 0 ? 'Cart' : 'Cart (' + cartQuantity + ')'}">Cart</a>
+      <a th:if="${user != null and shopper}" href="/orders" th:attr="aria-current=${screen == 'orders' or screen == 'order' or screen == 'refunds' ? 'page' : null}">Orders</a>
+      <a th:if="${user != null}" href="/account" th:attr="aria-current=${screen == 'account' ? 'page' : null}">Account</a>
+      <span th:unless="${shopper}" class="badge dark" th:text="${user.role}"></span>
+    </nav>
+    <div id="identity" class="row">
+      <th:block th:if="${user == null}"><span class="muted">Guest session</span><a href="/login" class="button">Sign in</a><a href="/register" class="button primary">Create account</a></th:block>
+      <th:block th:if="${user != null}"><a href="/account" class="button pill" th:text="|${user.fullName} · ${#strings.capitalize(#strings.toLowerCase(user.role))}|"></a>
+        <form th:action="@{/logout}" method="post"><button>Sign out</button></form></th:block>
+    </div>
+  </div>
+  <form th:if="${screen == 'shop'}" id="search" action="/shop" method="get" class="row">
+    <input name="q" type="search" aria-label="Search products" placeholder="Search products, brands, categories…" th:value="${filters['q']}">
+    <input th:each="entry : ${filters}" th:if="${entry.key != 'q' and entry.key != 'cursor'}" type="hidden" th:name="${entry.key}" th:value="${entry.value}">
+    <button class="primary">Search</button><a href="/" class="button">Reload</a>
+  </form>
+  <nav class="mega-bar" aria-label="Departments" th:if="${layout.departments != null and !layout.departments.isEmpty()}">
+    <div class="mega-item" th:each="dept : ${layout.departments}">
+      <a th:href="${dept.defaultHref}"
+         th:class="${dept.saleAccent ? 'mega-trigger sale-accent' : 'mega-trigger'}"
+         th:attr="aria-current=${layout.activeDepartment == dept.code ? 'true' : null}"
+         th:text="${dept.displayName}">Department</a>
+      <div class="mega-panel">
+        <div class="mega-panel-head">
+          <div>
+            <p class="eyebrow" th:text="${dept.kaggleIndexGroup}">Index Group</p>
+            <strong th:text="${dept.displayName}">Department</strong>
+            <span class="muted" th:text="${dept.tagline}">Tagline</span>
+          </div>
+          <a class="mega-view-all" th:href="${dept.defaultHref}" th:text="|View all ${dept.displayName}|">View all</a>
+        </div>
+        <div class="mega-columns">
+          <div class="mega-col" th:each="col : ${dept.columns}">
+            <p class="mega-col-title" th:text="${col.heading}">Category</p>
+            <ul class="mega-list">
+              <li th:each="entry : ${col.entries}">
+                <a class="mega-entry" th:href="${entry.href}" th:text="${entry.label}">Entry</a>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </nav>
+</header>
+<main id="view" aria-label="Store content">
+  <p th:if="${notice}" class="success" role="status" th:text="${notice}"></p>
+  <th:block th:replace="~{${pages} :: ${screen}}"></th:block>
+</main>
+</body></html>

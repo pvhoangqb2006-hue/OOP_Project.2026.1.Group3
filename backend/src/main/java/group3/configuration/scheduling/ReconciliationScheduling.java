@@ -13,7 +13,7 @@ import org.springframework.scheduling.annotation.Scheduled;
  */
 @Configuration
 @EnableScheduling
-@Profile("demo")
+@Profile({"demo", "postgres"})
 @ConditionalOnProperty(
     name = "fashion.reconciliation.enabled",
     havingValue = "true",

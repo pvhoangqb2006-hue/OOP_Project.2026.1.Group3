@@ -63,9 +63,9 @@ Từ thư mục `backend/`, cài Java 25 và cấu hình `JAVA_HOME`:
 .\mvnw.cmd clean verify
 ```
 
-Linux/macOS dùng `./mvnw`. Ứng dụng mở ở `http://localhost:8080`; Maven tạo executable JAR trong `target/`.
+Linux và macOS dùng `./mvnw`. REST API chạy ở `http://localhost:8080`. Maven tạo file chạy backend `target/fashion-store-backend-exec.jar`. Xem [hướng dẫn frontend](../frontend/README.md) để mở demo web.
 
-Profile mặc định là **demo**: dữ liệu chỉ ở RAM, mất khi restart; gateway thanh toán/vận chuyển là giả lập. Adapter này dùng snapshot và commit nguyên tử trong một JVM để kiểm tra nghiệp vụ. PostgreSQL và migrations vẫn thuộc phần triển khai tiếp theo. Khi chọn profile khác, cần cấu hình adapter tương ứng; không tự dùng RAM thay PostgreSQL.
+Profile mặc định **demo** lưu dữ liệu trong RAM. Để dùng PostgreSQL và mở giao diện trình duyệt, cấu hình kết nối rồi chạy `python main.py` ở gốc repo. Chế độ `--local-demo` của launcher dùng PostgreSQL mẫu trên Docker. Cả hai profile dùng gateway thanh toán và vận chuyển giả lập.
 
 Không có tài khoản quản lý tự đăng nhập hoặc mật khẩu mặc định trong source. Để có catalog mẫu và manager demo, bật seed bằng biến môi trường trước khi chạy:
 
@@ -158,4 +158,61 @@ Mọi order hiện mang `mode=DEMO`; gateway thanh toán và vận chuyển đ�
 
 ## Chưa làm
 
-PostgreSQL (adapter, migrations, constraints, seed/import, test database), Docker, CI/CD, health/metrics, rate limiting, cache, kiểm thử tải và E2E frontend–backend vẫn thuộc phần sau.
+CI/CD triển khai, health/metrics, rate limiting, cache, kiểm thử tải và bộ kiểm thử trình duyệt tự động trong repo vẫn thuộc phần sau.
+
+## PostgreSQL profile
+
+Apply [database migration V004](../database/migrations/V004__persist_backend_store.sql)
+to the target PostgreSQL database. Apply V001–V003 and follow the
+[database setup guide](../database/README.md) if you also want the H&M catalog.
+V004 can run on a fresh database by itself when the catalog import is disabled.
+
+From the repository root, build and run the backend with Java 25:
+
+```bash
+bash backend/mvnw -f backend/pom.xml package
+export SPRING_PROFILES_ACTIVE=postgres
+export DB_URL=jdbc:postgresql://localhost:5432/fashion_store
+export DB_USER=fashion_backend
+# Supply DB_PASSWORD through your environment or secret manager.
+java -jar backend/target/fashion-store-backend-exec.jar
+```
+
+Grant the runtime role `SELECT` and `UPDATE` on `public.backend_store_state`.
+For the optional catalog import, also grant `SELECT` on `products`,
+`product_types`, `colours`, `sizes`, `product_variants`, and `product_images`
+in the `public` schema.
+
+- Set `FASHION_CATALOG_IMPORT_LIMIT` to the number of source articles to copy
+  at startup, for example `1000` for local development. The import selects
+  active articles with active, positively priced VND variants in article ID
+  order. Each article must have one price shared by those variants. The API
+  preserves article IDs and SKUs. Future starts insert missing articles and
+  preserve edits made through the backend.
+- The importer uses full HTTP(S) URLs in `product_images.image_path` directly.
+  For dataset files stored as relative paths, set `FASHION_CATALOG_IMAGE_BASE_URL`
+  to the browser-accessible HTTP(S) directory serving those files.
+  Image order follows `display_order`; the first image is the thumbnail.
+  Restart with catalog import enabled to fill missing images for already
+  imported products within the import limit. Products with an existing
+  gallery keep it.
+- Set `FASHION_DEMO_SEED=true`, `FASHION_DEMO_ADMIN_EMAIL`, and
+  `FASHION_DEMO_ADMIN_PASSWORD` to bootstrap a manager. In the PostgreSQL
+  profile this creates only the manager, and a restart with the same email
+  preserves the existing credentials. Turn off seeding after setup.
+
+The OpenAPI contract at `/openapi.yaml` documents routes such as
+`GET /api/v1/catalog/articles`, `POST /api/v1/auth/register`, and
+`GET /api/v1/users/me`. Those routes use PostgreSQL under this profile.
+The default `demo` profile still uses memory.
+
+V004 stores one serialized domain graph so referenced entities and implicit
+stock and order mutations commit together. PostgreSQL locks the state row
+during writes and rolls back the write if the service fails. The backend
+loads the graph as a unit on each transaction, so this profile is intended
+for development and small catalogs. Restrict database writes to trusted roles
+and plan data migration before deploying incompatible domain-class changes.
+Account credentials and commerce records survive restarts. Servlet sessions
+are process-local and payment and shipping use the existing simulated gateways.
+The relational H&M tables supply the initial catalog. Subsequent store changes
+are saved in the backend state.

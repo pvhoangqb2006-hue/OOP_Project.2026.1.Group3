@@ -33,8 +33,8 @@ public class ProductVariant extends BaseEntity {
   /**
    * Tạo biến thể nội bộ của sản phẩm với số tồn không âm.
    */
-  ProductVariant(Product product, String size, String color, int stock) {
-    super();
+  ProductVariant(String id, Product product, String size, String color, int stock) {
+    super(id);
     this.product = product;
     this.size = size;
     this.color = color;

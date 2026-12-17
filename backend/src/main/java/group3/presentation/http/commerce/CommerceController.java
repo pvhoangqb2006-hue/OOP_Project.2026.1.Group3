@@ -65,7 +65,7 @@ public final class CommerceController {
       @RequestBody UpdateCartItemRequest input,
       @RequestHeader("If-Match") String revision,
       @RequestHeader("Idempotency-Key") String key) {
-    Cart cart = carts.setQuantity(skuId, input.quantity(), cartRevision(revision), key);
+    Cart cart = carts.setQuantity(skuId, input.quantity(), CartRevision.parseIfMatch(revision), key);
     return ResponseEntity.ok().eTag("" + cart.getRevision()).body(CartResponse.of(cart, null));
   }
 
@@ -77,7 +77,7 @@ public final class CommerceController {
       @PathVariable String skuId,
       @RequestHeader("If-Match") String revision,
       @RequestHeader("Idempotency-Key") String key) {
-    Cart cart = carts.removeFromCart(skuId, cartRevision(revision), key);
+    Cart cart = carts.removeFromCart(skuId, CartRevision.parseIfMatch(revision), key);
     return ResponseEntity.ok().eTag("" + cart.getRevision()).body(CartResponse.of(cart, null));
   }
 
@@ -94,7 +94,7 @@ public final class CommerceController {
             OrderResponse.of(
                 orders.placeOrder(
                     input.quoteToken(),
-                    revision(input.expectedCartRevision()),
+                    CartRevision.parse(input.expectedCartRevision()),
                     input.address(),
                     input.paymentMethod(),
                     input.voucherCode(),
@@ -137,26 +137,5 @@ public final class CommerceController {
   public OrderResponse cancel(@PathVariable String id) {
     orders.cancelOrder(id);
     return OrderResponse.of(orders.viewOrderDetails(id));
-  }
-
-  /**
-   * Bỏ dấu ngoặc kép của ETag, kiểm tra chuỗi số không âm và chuyển sang long; báo lỗi nếu sai/tràn số.
-   */
-  private long revision(String value) {
-    if (value == null) throw new ValidationException("INVALID_REVISION");
-    if (!value.matches("[0-9]+|\"[0-9]+\"")) throw new ValidationException("INVALID_REVISION");
-    String text = value.startsWith("\"") ? value.substring(1, value.length() - 1) : value;
-    try {
-      return Long.parseLong(text);
-    } catch (NumberFormatException e) {
-      throw new ValidationException("INVALID_REVISION");
-    }
-  }
-
-  private long cartRevision(String value) {
-    if (value.matches("\"[0-9]+-[0-9a-f]{64}\"")) {
-      return revision(value.substring(1, value.indexOf('-')));
-    }
-    return revision(value);
   }
 }

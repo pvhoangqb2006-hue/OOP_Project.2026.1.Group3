@@ -136,6 +136,10 @@ public class WebSecurityConfiguration {
             a ->
                 a.requestMatchers(
                         "/",
+                        "/index.html",
+                        "/store.css",
+                        "/shop", "/product", "/favorites", "/favorite", "/cart",
+                        "/cart/item", "/login", "/register",
                         "/error",
                         "/openapi.yaml",
                         "/api/v1/session",

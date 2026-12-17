@@ -10,6 +10,8 @@ out/
 .classpath
 .project
 .settings/
+.vscode/
+.vscode/launch.json
 
 # Environment and secrets
 .env
@@ -36,3 +38,4 @@ data/
 
 # Private backend design documents (local only)
 /backend/backend-design/
+.vscode/launch.json
