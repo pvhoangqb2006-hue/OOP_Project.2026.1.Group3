@@ -4,6 +4,7 @@ import group3.presentation.contract.catalog.ArticleDetailResponse;
 import group3.presentation.contract.catalog.ArticleSummaryResponse;
 import group3.presentation.contract.catalog.SkuResponse;
 import group3.presentation.contract.recommendation.RecommendationResponse;
+import group3.web.catalog.recommendation.RecommendationRail;
 import group3.web.view.PageView;
 import group3.web.view.StorePage;
 import java.util.LinkedHashSet;
@@ -16,11 +17,17 @@ public record ProductPage(
     String recommendationId,
     AddToCartView addToCart,
     RecommendationResponse related,
-    List<ArticleSummaryResponse> similar) implements StorePage {
+    List<ArticleSummaryResponse> similar,
+    String departmentName,
+    String departmentHref,
+    List<RecommendationRail> recommendationRails)
+    implements StorePage {
   private static final PageView VIEW = new PageView("pages/product", "product");
 
   public ProductPage {
-    similar = List.copyOf(similar);
+    similar = similar == null ? List.of() : List.copyOf(similar);
+    recommendationRails =
+        recommendationRails == null ? List.of() : List.copyOf(recommendationRails);
   }
 
   @Override

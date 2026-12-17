@@ -19,13 +19,86 @@
   <div class="grid compact"><th:block th:each="pick : ${rec.items}"><article th:replace="~{catalog :: card(${pick.article},${pick.reasonCode},${rec.requestId})}"></article></th:block></div>
 </section>
 
+<section th:fragment="rail(items,title,caption,extraClass)" class="discovery" th:classappend="${extraClass}" th:if="${items != null and !items.isEmpty()}">
+  <h2 th:text="${title}"></h2><p th:if="${caption != null}" class="muted" th:text="${caption}"></p>
+  <div class="grid compact"><th:block th:each="item : ${items}"><article th:replace="~{catalog :: card(${item},null,null)}"></article></th:block></div>
+</section>
+
 <div th:fragment="shop" class="shop-page">
-  <section class="hero"><p class="eyebrow">THE NEW SEASON</p><h1>Pieces to make your own.</h1><p class="muted">Explore the collection, save favorites, and build your wardrobe.</p></section>
-  <section th:replace="~{catalog :: strip(${picks},'Picked for you',${picks?.fallback == true ? 'Popular pieces for this visit' : 'Picked based on this visit'})}"></section>
-  <section th:if="${picks == null or picks.items.isEmpty()}" class="discovery"><h2>Picked for you</h2><p class="muted">Browse the collection to discover more.</p></section>
-  <section th:replace="~{catalog :: strip(${personal},'Inspired by your activity',${personal?.fallback == true ? 'Trending favorites across the store' : 'Tailored to what you browse and save'})}"></section>
-  <section class="collection"><h2>Shop the collection</h2>
-    <form class="filters" action="/shop" method="get"><input type="hidden" name="q" th:value="${filters['q']}">
+  <th:block th:if="${editorialHome}">
+    <div class="sale-strip">
+      <div class="row">
+        <span class="badge sale-pill">SEASONAL SALE</span>
+        <span>Selected styles across all departments while stocks last.</span>
+      </div>
+      <a class="link" href="/shop?dept=SALE&amp;sort=PRICE_ASC">Explore Sale</a>
+    </div>
+
+    <section class="hero">
+      <p class="eyebrow">THE NEW SEASON</p>
+      <h1>Pieces to make your own.</h1>
+      <p class="muted">Explore the collection, save favorites, and build your wardrobe.</p>
+      <div class="row">
+        <a class="button primary" href="/shop?sort=NEWEST">Shop New Collections</a>
+        <a class="button" href="/shop?sort=BEST_SELLING">Explore Hot Hits</a>
+      </div>
+    </section>
+
+    <section class="discovery" th:if="${spotlights != null and !spotlights.isEmpty()}">
+      <div class="heading">
+        <div>
+          <h2>Shop by Department</h2>
+          <p class="muted">Browse Ladieswear, Menswear, Divided, Baby &amp; Children, Sport, and Seasonal Sale.</p>
+        </div>
+      </div>
+      <div class="spotlight-grid">
+        <article th:each="dept : ${spotlights}" th:class="'spotlight-card ' + ${dept.spotlight.styleClass}">
+          <p class="eyebrow" th:text="${dept.spotlight.eyebrow}">DEPARTMENT</p>
+          <h3 th:text="${dept.spotlight.title}">Title</h3>
+          <p class="muted" th:text="${dept.spotlight.subtitle}">Subtitle</p>
+          <a class="button" th:classappend="${dept.spotlight.darkSurface ? ' primary-invert' : ' primary'}" th:href="${dept.spotlight.href}" th:text="${dept.spotlight.ctaLabel}">Shop</a>
+        </article>
+      </div>
+    </section>
+
+    <section th:replace="~{catalog :: rail(${hotHits},'Hot Hits','Most popular styles shoppers love right now','')}"></section>
+    <section th:replace="~{catalog :: rail(${newArrivals},'New Collections','Fresh arrivals across Ladieswear, Menswear, Divided &amp; Sport','')}"></section>
+    <section th:replace="~{catalog :: strip(${picks},'Picked for you',${picks?.fallback == true ? 'Popular pieces for this visit' : 'Picked based on this visit'})}"></section>
+    <section th:if="${picks == null or picks.items.isEmpty()}" class="discovery"><h2>Picked for you</h2><p class="muted">Browse the collection to discover more.</p></section>
+    <section th:replace="~{catalog :: strip(${personal},'Inspired by your activity',${personal?.fallback == true ? 'Trending favorites across the store' : 'Tailored to what you browse and save'})}"></section>
+    <section th:replace="~{catalog :: rail(${seasonalEdit},'Seasonal Sale Edit','Selected essentials while stocks last','sale-rail')}"></section>
+  </th:block>
+
+  <th:block th:unless="${editorialHome}">
+    <section th:if="${activeDept != null}" class="hero department-hero" th:classappend="${activeDept.spotlight.darkSurface ? ' dark-banner' : ''}">
+      <div class="heading">
+        <div>
+          <p class="eyebrow" th:text="${activeDept.spotlight.eyebrow}">DEPARTMENT</p>
+          <h1 th:text="${activeDept.displayName}">Department</h1>
+          <p class="muted" th:text="${activeDept.tagline}">Tagline</p>
+        </div>
+        <a class="button" href="/">All departments</a>
+      </div>
+      <div class="row" th:if="${!activeDept.sizePresets.isEmpty()}">
+        <span class="muted">Quick sizes:</span>
+        <a class="button chip"
+           th:each="sz : ${activeDept.sizePresets}"
+           th:attr="aria-pressed=${filters['size'] == sz}"
+           th:href="@{/shop(dept=${activeDept.code},size=${sz})}"
+           th:text="${sz}">M</a>
+      </div>
+    </section>
+    <section th:replace="~{catalog :: strip(${picks},'Picked for you',${picks?.fallback == true ? 'Popular pieces for this visit' : 'Picked based on this visit'})}"></section>
+  </th:block>
+
+  <section class="collection">
+    <div class="heading">
+      <h2>Shop the collection</h2>
+      <a th:unless="${editorialHome}" class="link" href="/">Back to editorial home</a>
+    </div>
+    <form class="filters" action="/shop" method="get">
+      <input type="hidden" name="q" th:value="${filters['q']}">
+      <input th:if="${filters['dept'] != null and !filters['dept'].isBlank()}" type="hidden" name="dept" th:value="${filters['dept']}">
       <select name="category" aria-label="Category"><option value="">All categories</option>
         <option th:each="c : ${categories}" th:value="${c.categoryId}" th:text="${c.name}" th:selected="${filters['category'] == c.categoryId}"></option></select>
       <select name="sort" aria-label="Sort products"><option value="">Default order</option>
@@ -37,6 +110,14 @@
       <input name="max_price" type="number" min="0" placeholder="Max ₫" aria-label="Maximum price" th:value="${filters['max_price']}">
       <div class="row"><button class="primary">Apply</button><a class="button" th:href="@{/shop(q=${filters['q']})}">Clear</a></div>
     </form>
+    <div class="color-bar row" th:if="${kaggleColors != null and !kaggleColors.isEmpty()}">
+      <span class="muted">Color groups:</span>
+      <a class="button chip"
+         th:each="col : ${kaggleColors}"
+         th:attr="aria-pressed=${filters['color'] == col}"
+         th:href="@{/shop(dept=${filters['dept']},q=${filters['q']},category=${filters['category']},color=${col})}"
+         th:text="${col}">Black</a>
+    </div>
     <div class="grid" id="products"><th:block th:each="item : ${products}"><article th:replace="~{catalog :: card(${item},null,null)}"></article></th:block></div>
     <p th:if="${products.isEmpty()}" class="muted">No products match your search or filters.</p><div th:if="${next}"><a class="button" th:href="${next}">Next page</a></div>
   </section>

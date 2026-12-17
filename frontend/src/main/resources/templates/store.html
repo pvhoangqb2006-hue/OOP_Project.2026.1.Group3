@@ -24,6 +24,34 @@
     <input th:each="entry : ${filters}" th:if="${entry.key != 'q' and entry.key != 'cursor'}" type="hidden" th:name="${entry.key}" th:value="${entry.value}">
     <button class="primary">Search</button><a href="/" class="button">Reload</a>
   </form>
+  <nav class="mega-bar" aria-label="Departments" th:if="${layout.departments != null and !layout.departments.isEmpty()}">
+    <div class="mega-item" th:each="dept : ${layout.departments}">
+      <a th:href="${dept.defaultHref}"
+         th:class="${dept.saleAccent ? 'mega-trigger sale-accent' : 'mega-trigger'}"
+         th:attr="aria-current=${layout.activeDepartment == dept.code ? 'true' : null}"
+         th:text="${dept.displayName}">Department</a>
+      <div class="mega-panel">
+        <div class="mega-panel-head">
+          <div>
+            <p class="eyebrow" th:text="${dept.kaggleIndexGroup}">Index Group</p>
+            <strong th:text="${dept.displayName}">Department</strong>
+            <span class="muted" th:text="${dept.tagline}">Tagline</span>
+          </div>
+          <a class="mega-view-all" th:href="${dept.defaultHref}" th:text="|View all ${dept.displayName}|">View all</a>
+        </div>
+        <div class="mega-columns">
+          <div class="mega-col" th:each="col : ${dept.columns}">
+            <p class="mega-col-title" th:text="${col.heading}">Category</p>
+            <ul class="mega-list">
+              <li th:each="entry : ${col.entries}">
+                <a class="mega-entry" th:href="${entry.href}" th:text="${entry.label}">Entry</a>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </nav>
 </header>
 <main id="view" aria-label="Store content">
   <p th:if="${notice}" class="success" role="status" th:text="${notice}"></p>

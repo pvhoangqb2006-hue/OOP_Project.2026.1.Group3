@@ -1,5 +1,19 @@
 <!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
-<div th:fragment="product" class="page-stack" th:with="item=${page.item},selected=${page.selected},images=${page.gallery.images},photo=${page.gallery.photo},rec=${page.recommendationId},addToCart=${page.addToCart}"><div><a class="button" href="/">← Back to shop</a></div>
+<div th:fragment="product" class="page-stack" th:with="item=${page.item},selected=${page.selected},images=${page.gallery.images},photo=${page.gallery.photo},rec=${page.recommendationId},addToCart=${page.addToCart}">
+  <div class="breadcrumb" aria-label="Breadcrumb">
+    <a class="link" href="/">Home</a>
+    <th:block th:if="${page.departmentName != null and page.departmentHref != null}">
+      <span class="muted">/</span>
+      <a class="link" th:href="${page.departmentHref}" th:text="${page.departmentName}">Department</a>
+    </th:block>
+    <th:block th:if="${item.category != null}">
+      <span class="muted">/</span>
+      <a class="link" th:href="@{/shop(category=${item.category.categoryId})}" th:text="${item.category.name}">Category</a>
+    </th:block>
+    <span class="muted">/</span>
+    <span class="muted" th:text="${item.title}">Product</span>
+  </div>
+  <div><a class="button" href="/">← Back to shop</a></div>
   <div class="details"><div class="gallery stack">
     <div th:replace="~{catalog :: image(${page.gallery.currentImage()},${item.title})}"></div>
     <div class="row" th:if="${images.size() > 1}"><a class="thumb" th:each="url,n : ${images}" th:href="@{/product(id=${item.articleId},photo=${n.index},sku=${selected?.skuId},rec=${rec})}">
@@ -20,7 +34,18 @@
     <form th:if="${layout.shopper()}" th:action="@{/favorite}" method="post" th:with="on=${layout.savedIds.contains(item.articleId)}">
       <input type="hidden" name="id" th:value="${item.articleId}"><input type="hidden" name="save" th:value="${!on}"><input type="hidden" name="back" th:value="${layout.returnTo}"><button th:text="${on ? '♥ Saved in favorites' : '♡ Save to favorites'}"></button>
     </form>
-  </div></div><hr><section th:replace="~{catalog :: strip(${page.related},'Related pieces',null)}"></section>
-  <section class="discovery" th:unless="${page.similar.isEmpty()}"><h2>Similar products</h2><div class="grid compact"><th:block th:each="s : ${page.similar}"><article th:replace="~{catalog :: card(${s},null,null)}"></article></th:block></div></section>
+  </div></div>
+  <hr th:if="${page.recommendationRails != null and !page.recommendationRails.isEmpty()}">
+  <section th:each="rail : ${page.recommendationRails}" th:id="${rail.railId}" class="discovery">
+    <div>
+      <h2 th:text="${rail.title}">Recommendations</h2>
+      <p th:if="${rail.subtitle != null}" class="muted" th:text="${rail.subtitle}"></p>
+    </div>
+    <div class="grid compact">
+      <th:block th:each="pick : ${rail.items}">
+        <article th:replace="~{catalog :: card(${pick.article},${pick.reasonCode},${rail.requestId})}"></article>
+      </th:block>
+    </div>
+  </section>
 </div>
 </body></html>
