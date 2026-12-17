@@ -13,6 +13,9 @@ import group3.frontend.api.dto.CatalogDtos.CatalogPage;
 import group3.frontend.api.dto.CatalogDtos.Category;
 import group3.frontend.api.dto.CatalogDtos.CategoryPage;
 import group3.frontend.api.dto.CommerceDtos.CartSnapshot;
+import group3.frontend.domain.catalog.CatalogTaxonomyRegistry;
+import group3.frontend.domain.catalog.StoreDepartment;
+import group3.frontend.domain.recommendation.RecommendationStrategy;
 import group3.frontend.state.ApiTaskRunner;
 import group3.frontend.state.AppState;
 import group3.frontend.tracking.EventTracker;
@@ -23,6 +26,7 @@ import group3.frontend.ui.commerce.CartView;
 import group3.frontend.ui.commerce.CheckoutView;
 import group3.frontend.ui.commerce.FavoritesView;
 import group3.frontend.ui.commerce.OrdersView;
+import group3.frontend.ui.components.MegaMenuBar;
 import group3.frontend.ui.components.UiHelpers;
 import group3.frontend.ui.storefront.ProductDetailView;
 import group3.frontend.ui.storefront.StorefrontView;
@@ -30,13 +34,14 @@ import java.util.List;
 import java.util.Objects;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Separator;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
 public final class MainShell extends BorderPane {
@@ -61,6 +66,11 @@ public final class MainShell extends BorderPane {
   private final AppState state;
   private final ApiTaskRunner tasks;
   private final EventTracker tracker;
+  private final CatalogTaxonomyRegistry taxonomyRegistry = new CatalogTaxonomyRegistry();
+
+  private final StackPane centerHost = new StackPane();
+  private final StackPane pageHolder = new StackPane();
+  private final MegaMenuBar megaMenuBar;
 
   private final StorefrontView storefrontView;
   private final FavoritesView favoritesView;
@@ -69,21 +79,18 @@ public final class MainShell extends BorderPane {
   private final OrdersView ordersView;
   private final ProfileView profileView;
 
-  private final Button shopNavButton = new Button("Shop");
-  private final Button favoritesNavButton = new Button("Favorites");
-  private final Button cartNavButton = new Button("Cart");
+  private final Button favoritesNavButton = new Button("♡");
+  private final Button cartNavButton = new Button("Bag");
   private final Button ordersNavButton = new Button("Orders");
   private final Button accountNavButton = new Button("Account");
   private final Label adminRoleChip = new Label();
 
-  private final HBox guestControls = new HBox(8);
+  private final HBox guestControls = new HBox(10);
   private final HBox userControls = new HBox(10);
   private final Label identityLabel = new Label();
 
-  private final HBox searchRow = new HBox(10);
   private final TextField searchField = new TextField();
-  private final Button searchButton = new Button("Search");
-  private final Button reloadButton = new Button("Reload");
+  private final Button reloadButton = new Button("↻");
 
   private final HBox errorBanner = new HBox(10);
   private final Label errorBannerLabel = new Label();
@@ -107,8 +114,15 @@ public final class MainShell extends BorderPane {
     this.tasks = Objects.requireNonNull(tasks, "tasks");
     this.tracker = Objects.requireNonNull(tracker, "tracker");
 
+    this.megaMenuBar = new MegaMenuBar(taxonomyRegistry, this::applyMegaMenuFilter);
     this.storefrontView = new StorefrontView(
-        catalogApi, state, tasks, tracker, this::openArticle, this::toggleFavorite);
+        taxonomyRegistry,
+        catalogApi,
+        state,
+        tasks,
+        tracker,
+        this::openArticle,
+        this::toggleFavorite);
     this.favoritesView = new FavoritesView(
         engagementApi,
         state,
@@ -139,7 +153,11 @@ public final class MainShell extends BorderPane {
 
     getStyleClass().add("page");
     setTop(buildHeader());
-    setCenter(storefrontView);
+
+    StackPane.setAlignment(megaMenuBar.dropdownPanel(), Pos.TOP_CENTER);
+    centerHost.getChildren().addAll(pageHolder, megaMenuBar.dropdownPanel());
+    setCenter(centerHost);
+    setCenterPage(storefrontView);
 
     bindState();
     updateNavStyles();
@@ -168,6 +186,7 @@ public final class MainShell extends BorderPane {
           state.applySession(data.session(), data.user());
           state.applyCart(data.cart());
           state.applyFavorites(data.favorites());
+          megaMenuBar.setCategories(data.categories());
           storefrontView.displayInitialData(data.catalog(), data.categories());
         });
   }
@@ -177,43 +196,21 @@ public final class MainShell extends BorderPane {
   }
 
   private VBox buildHeader() {
-    Label brand = new Label("FASHION STORE");
-    brand.getStyleClass().add("brand");
-    brand.setOnMouseClicked(event -> showShop());
+    Label promoLabel = new Label("Complimentary delivery for members · Easy online returns");
+    promoLabel.getStyleClass().add("utility-text");
 
-    shopNavButton.getStyleClass().add("nav-button");
-    shopNavButton.setOnAction(event -> showShop());
-
-    favoritesNavButton.getStyleClass().add("nav-button");
-    favoritesNavButton.setOnAction(event -> showFavorites());
-
-    cartNavButton.getStyleClass().add("nav-button");
-    cartNavButton.setOnAction(event -> showCart());
-
-    ordersNavButton.getStyleClass().add("nav-button");
+    ordersNavButton.getStyleClass().add("utility-link");
     ordersNavButton.setOnAction(event -> showOrders());
 
-    accountNavButton.getStyleClass().add("nav-button");
+    accountNavButton.getStyleClass().add("utility-link");
     accountNavButton.setOnAction(event -> showAccount());
 
     adminRoleChip.getStyleClass().add("role-badge");
     adminRoleChip.setVisible(false);
     adminRoleChip.setManaged(false);
 
-    HBox navGroup = new HBox(
-        6,
-        shopNavButton,
-        favoritesNavButton,
-        cartNavButton,
-        ordersNavButton,
-        accountNavButton,
-        adminRoleChip);
-    navGroup.setAlignment(Pos.CENTER_LEFT);
-
-    Label guestPill = new Label("Guest session");
-    guestPill.getStyleClass().add("muted");
     Button signInButton = new Button("Sign in");
-    signInButton.getStyleClass().add("quiet-button");
+    signInButton.getStyleClass().add("utility-link");
     signInButton.disableProperty().bind(state.busyProperty());
     signInButton.setOnAction(
         event -> {
@@ -221,8 +218,11 @@ public final class MainShell extends BorderPane {
           showLogin();
         });
 
-    Button registerButton = new Button("Create account");
-    registerButton.getStyleClass().add("primary-button");
+    Label divider = new Label("|");
+    divider.getStyleClass().add("utility-text");
+
+    Button registerButton = new Button("Join us");
+    registerButton.getStyleClass().add("utility-link");
     registerButton.disableProperty().bind(state.busyProperty());
     registerButton.setOnAction(
         event -> {
@@ -230,38 +230,60 @@ public final class MainShell extends BorderPane {
           showRegister();
         });
 
-    guestControls.getChildren().addAll(guestPill, signInButton, registerButton);
+    guestControls.getChildren().addAll(signInButton, divider, registerButton);
     guestControls.setAlignment(Pos.CENTER_RIGHT);
 
-    identityLabel.getStyleClass().add("identity-pill");
+    identityLabel.getStyleClass().add("utility-link");
     identityLabel.setOnMouseClicked(event -> showAccount());
     Button signOutButton = new Button("Sign out");
-    signOutButton.getStyleClass().add("quiet-button");
+    signOutButton.getStyleClass().add("utility-link");
     signOutButton.disableProperty().bind(state.busyProperty());
     signOutButton.setOnAction(event -> signOut());
 
-    userControls.getChildren().addAll(identityLabel, signOutButton);
+    userControls
+        .getChildren()
+        .addAll(ordersNavButton, accountNavButton, adminRoleChip, identityLabel, signOutButton);
     userControls.setAlignment(Pos.CENTER_RIGHT);
 
-    HBox masthead = new HBox(18, brand, navGroup, UiHelpers.spacer(), guestControls, userControls);
-    masthead.setAlignment(Pos.CENTER_LEFT);
-    masthead.setPadding(new Insets(18, 0, 14, 0));
+    HBox utilityBar = new HBox(12, promoLabel, UiHelpers.spacer(), guestControls, userControls);
+    utilityBar.getStyleClass().add("utility-bar");
+    utilityBar.setAlignment(Pos.CENTER_LEFT);
+    utilityBar.setPadding(new Insets(6, 38, 6, 38));
 
-    searchField.setPromptText("Search products, brands, categories…");
+    Label brand = new Label("FASHION STORE");
+    brand.getStyleClass().add("brand");
+    brand.setOnMouseClicked(
+        event -> {
+          megaMenuBar.hideDropdown();
+          searchField.clear();
+          showShop();
+          storefrontView.resetToHomepage();
+        });
+
+    searchField.setPromptText("Search…");
+    searchField.getStyleClass().add("search-pill");
+    searchField.setPrefWidth(200);
     searchField.setOnAction(event -> runSearch());
-    searchButton.getStyleClass().add("primary-button");
-    searchButton.disableProperty().bind(state.busyProperty());
-    searchButton.setOnAction(event -> runSearch());
 
-    reloadButton.getStyleClass().add("quiet-button");
+    reloadButton.getStyleClass().add("icon-header-button");
     reloadButton.disableProperty().bind(state.busyProperty());
     reloadButton.setOnAction(event -> bootstrap());
 
-    searchRow.getChildren().addAll(searchField, searchButton, reloadButton);
-    searchRow.setAlignment(Pos.CENTER);
-    searchRow.setMaxWidth(960);
-    searchRow.setPadding(new Insets(0, 0, 12, 0));
-    HBox.setHgrow(searchField, Priority.ALWAYS);
+    favoritesNavButton.getStyleClass().add("icon-header-button");
+    favoritesNavButton.setOnAction(event -> showFavorites());
+
+    cartNavButton.getStyleClass().add("icon-header-button");
+    cartNavButton.setOnAction(event -> showCart());
+
+    HBox rightActions =
+        new HBox(6, searchField, reloadButton, favoritesNavButton, cartNavButton);
+    rightActions.setAlignment(Pos.CENTER_RIGHT);
+
+    HBox mainNavBar =
+        new HBox(18, brand, UiHelpers.spacer(), megaMenuBar.navBar(), UiHelpers.spacer(), rightActions);
+    mainNavBar.getStyleClass().add("main-nav-bar");
+    mainNavBar.setAlignment(Pos.CENTER_LEFT);
+    mainNavBar.setPadding(new Insets(12, 38, 12, 38));
 
     errorBannerLabel.getStyleClass().add("error-banner-text");
     errorBannerLabel.setWrapText(true);
@@ -273,10 +295,10 @@ public final class MainShell extends BorderPane {
     errorBanner.getStyleClass().add("error-banner");
     errorBanner.setVisible(false);
     errorBanner.setManaged(false);
+    VBox.setMargin(errorBanner, new Insets(8, 38, 4, 38));
 
-    VBox header = new VBox(4, masthead, searchRow, errorBanner, new Separator());
+    VBox header = new VBox(utilityBar, mainNavBar, new Separator(), errorBanner);
     header.getStyleClass().add("header");
-    header.setPadding(new Insets(0, 38, 0, 38));
     return header;
   }
 
@@ -338,11 +360,11 @@ public final class MainShell extends BorderPane {
   }
 
   private void updateCartBadge(int count) {
-    cartNavButton.setText(count > 0 ? "Cart (" + count + ")" : "Cart");
+    cartNavButton.setText(count > 0 ? "Bag (" + count + ")" : "Bag");
   }
 
   private void updateFavoritesBadge(int count) {
-    favoritesNavButton.setText(count > 0 ? "Favorites (" + count + ")" : "Favorites");
+    favoritesNavButton.setText(count > 0 ? "♡ (" + count + ")" : "♡");
   }
 
   private void flushActiveDetailView() {
@@ -352,19 +374,22 @@ public final class MainShell extends BorderPane {
     }
   }
 
+  private void setCenterPage(Node node) {
+    megaMenuBar.hideDropdown();
+    pageHolder.getChildren().setAll(node);
+  }
+
   private void showShop() {
     flushActiveDetailView();
     activeView = ActiveView.SHOP;
-    setCenter(storefrontView);
-    setSearchVisible(true);
+    setCenterPage(storefrontView);
     updateNavStyles();
   }
 
   private void showFavorites() {
     flushActiveDetailView();
     activeView = ActiveView.FAVORITES;
-    setCenter(favoritesView);
-    setSearchVisible(false);
+    setCenterPage(favoritesView);
     updateNavStyles();
     favoritesView.refresh();
   }
@@ -372,8 +397,7 @@ public final class MainShell extends BorderPane {
   private void showCart() {
     flushActiveDetailView();
     activeView = ActiveView.CART;
-    setCenter(cartView);
-    setSearchVisible(false);
+    setCenterPage(cartView);
     updateNavStyles();
     cartView.refresh();
   }
@@ -390,8 +414,7 @@ public final class MainShell extends BorderPane {
   private void showCheckout() {
     flushActiveDetailView();
     activeView = ActiveView.CHECKOUT;
-    setCenter(checkoutView);
-    setSearchVisible(false);
+    setCenterPage(checkoutView);
     updateNavStyles();
     checkoutView.openAndLoadQuote();
   }
@@ -403,8 +426,7 @@ public final class MainShell extends BorderPane {
     }
     flushActiveDetailView();
     activeView = ActiveView.ORDERS;
-    setCenter(ordersView);
-    setSearchVisible(false);
+    setCenterPage(ordersView);
     updateNavStyles();
     ordersView.openOrders();
   }
@@ -417,8 +439,7 @@ public final class MainShell extends BorderPane {
     }
     flushActiveDetailView();
     activeView = ActiveView.ACCOUNT;
-    setCenter(profileView);
-    setSearchVisible(false);
+    setCenterPage(profileView);
     updateNavStyles();
     profileView.refreshFromServer();
   }
@@ -436,8 +457,7 @@ public final class MainShell extends BorderPane {
           state.setPendingCheckoutAfterAuth(false);
           showShop();
         });
-    setCenter(loginView);
-    setSearchVisible(false);
+    setCenterPage(loginView);
     updateNavStyles();
     loginView.focusInitialField();
   }
@@ -455,10 +475,37 @@ public final class MainShell extends BorderPane {
           state.setPendingCheckoutAfterAuth(false);
           showShop();
         });
-    setCenter(registerView);
-    setSearchVisible(false);
+    setCenterPage(registerView);
     updateNavStyles();
     registerView.focusInitialField();
+  }
+
+  private void applyMegaMenuFilter(String title, CatalogFilter filter) {
+    showShop();
+    if (filter.query() == null || filter.query().isBlank()) {
+      searchField.clear();
+    }
+    storefrontView.applyExternalFilter(title, filter);
+  }
+
+  private void selectCategoryFromDetail(Category category) {
+    if (category == null) {
+      showShop();
+      return;
+    }
+    applyMegaMenuFilter(
+        category.name(),
+        new CatalogFilter("", category.categoryId(), null, null, null, null, null, null));
+  }
+
+  private void selectDepartmentFromDetail(StoreDepartment department) {
+    if (department == null) {
+      showShop();
+      return;
+    }
+    applyMegaMenuFilter(
+        department.displayName(),
+        department.defaultFilter(storefrontView.currentCategories()));
   }
 
   private void openArticle(ArticleSummary article, String recommendationRequestId) {
@@ -478,6 +525,8 @@ public final class MainShell extends BorderPane {
           activeDetailView = new ProductDetailView(
               detail,
               recommendationRequestId,
+              taxonomyRegistry,
+              RecommendationStrategy.defaultProductDetailStrategies(),
               catalogApi,
               commerceApi,
               state,
@@ -486,9 +535,10 @@ public final class MainShell extends BorderPane {
               this::showShop,
               this::showCart,
               this::openArticle,
-              this::toggleFavorite);
-          setCenter(activeDetailView);
-          setSearchVisible(false);
+              this::toggleFavorite,
+              this::selectDepartmentFromDetail,
+              this::selectCategoryFromDetail);
+          setCenterPage(activeDetailView);
           updateNavStyles();
         });
   }
@@ -512,33 +562,24 @@ public final class MainShell extends BorderPane {
         exception -> state.setError(tasks.describeError(exception)));
   }
 
-  private void setSearchVisible(boolean visible) {
-    searchRow.setVisible(visible);
-    searchRow.setManaged(visible);
-  }
-
   private void updateNavStyles() {
-    shopNavButton.getStyleClass().remove("nav-button-active");
-    favoritesNavButton.getStyleClass().remove("nav-button-active");
-    cartNavButton.getStyleClass().remove("nav-button-active");
-    ordersNavButton.getStyleClass().remove("nav-button-active");
-    accountNavButton.getStyleClass().remove("nav-button-active");
+    favoritesNavButton.getStyleClass().remove("icon-header-button-active");
+    cartNavButton.getStyleClass().remove("icon-header-button-active");
+    ordersNavButton.getStyleClass().remove("utility-link-active");
+    accountNavButton.getStyleClass().remove("utility-link-active");
 
     switch (activeView) {
-      case SHOP, DETAIL -> shopNavButton.getStyleClass().add("nav-button-active");
-      case FAVORITES -> favoritesNavButton.getStyleClass().add("nav-button-active");
-      case CART, CHECKOUT -> cartNavButton.getStyleClass().add("nav-button-active");
-      case ORDERS -> ordersNavButton.getStyleClass().add("nav-button-active");
-      case ACCOUNT -> accountNavButton.getStyleClass().add("nav-button-active");
+      case FAVORITES -> favoritesNavButton.getStyleClass().add("icon-header-button-active");
+      case CART, CHECKOUT -> cartNavButton.getStyleClass().add("icon-header-button-active");
+      case ORDERS -> ordersNavButton.getStyleClass().add("utility-link-active");
+      case ACCOUNT -> accountNavButton.getStyleClass().add("utility-link-active");
       default -> {
       }
     }
   }
 
   private void runSearch() {
-    if (activeView != ActiveView.SHOP) {
-      showShop();
-    }
+    showShop();
     storefrontView.search(searchField.getText());
   }
 

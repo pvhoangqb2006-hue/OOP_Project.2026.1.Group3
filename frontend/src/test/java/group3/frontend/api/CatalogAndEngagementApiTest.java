@@ -94,6 +94,27 @@ class CatalogAndEngagementApiTest {
 
     Recommendations cartRecs = catalogApi.getCartRecommendations(4);
     assertEquals("CART", cartRecs.placement());
+
+    catalogApi.listArticles(
+        new CatalogFilter("", null, null, null, null, null, "Black", null), null, 6);
+    String colorQuery = lastPathAndQuery.get();
+    assertTrue(colorQuery.contains("color=Black"));
+    assertTrue(!colorQuery.contains("category="));
+    assertTrue(!colorQuery.contains("sort="));
+
+    catalogApi.listArticles(
+        new CatalogFilter("", "cat-1", null, null, null, null, null, null), null, 6);
+    String categoryQuery = lastPathAndQuery.get();
+    assertTrue(categoryQuery.contains("category=cat-1"));
+    assertTrue(!categoryQuery.contains("color="));
+
+    catalogApi.listArticles(
+        new CatalogFilter("", null, null, null, null, null, null, "BEST_SELLING"), null, 6);
+    assertTrue(lastPathAndQuery.get().contains("sort=BEST_SELLING"));
+
+    catalogApi.listArticles(
+        new CatalogFilter("", null, null, null, null, null, null, "NEWEST"), null, 6);
+    assertTrue(lastPathAndQuery.get().contains("sort=NEWEST"));
   }
 
   @Test

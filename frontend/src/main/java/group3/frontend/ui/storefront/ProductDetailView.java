@@ -4,22 +4,28 @@ import group3.frontend.api.ApiException;
 import group3.frontend.api.CatalogApi;
 import group3.frontend.api.CommerceApi;
 import group3.frontend.api.dto.CatalogDtos.ArticleDetail;
-import group3.frontend.api.dto.CatalogDtos.ArticlePage;
 import group3.frontend.api.dto.CatalogDtos.ArticleSummary;
-import group3.frontend.api.dto.CatalogDtos.RecommendationItem;
-import group3.frontend.api.dto.CatalogDtos.Recommendations;
+import group3.frontend.api.dto.CatalogDtos.Category;
 import group3.frontend.api.dto.CatalogDtos.Sku;
 import group3.frontend.api.dto.CommerceDtos.CartSnapshot;
+import group3.frontend.domain.catalog.CatalogTaxonomyRegistry;
+import group3.frontend.domain.catalog.StoreDepartment;
+import group3.frontend.domain.recommendation.RecommendationRailResult;
+import group3.frontend.domain.recommendation.RecommendationStrategy;
 import group3.frontend.state.ApiTaskRunner;
 import group3.frontend.state.AppState;
 import group3.frontend.tracking.EventTracker;
+import group3.frontend.ui.BasePageView;
 import group3.frontend.ui.components.ProductCard;
 import group3.frontend.ui.components.UiHelpers;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
@@ -29,14 +35,25 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
-public final class ProductDetailView extends ScrollPane {
+public final class ProductDetailView extends BasePageView {
+  private static final int RAIL_LIMIT = 6;
+
+  private record RailSlot(
+      RecommendationStrategy strategy,
+      VBox section,
+      Label titleLabel,
+      Label subtitleLabel,
+      FlowPane grid) {}
+
+  private final CatalogTaxonomyRegistry taxonomyRegistry;
+  private final List<RecommendationStrategy> strategies;
   private final CatalogApi catalogApi;
   private final CommerceApi commerceApi;
   private final AppState state;
@@ -47,6 +64,8 @@ public final class ProductDetailView extends ScrollPane {
   private final Runnable onOpenCart;
   private final BiConsumer<ArticleSummary, String> onOpenArticle;
   private final Consumer<ArticleSummary> onToggleFavorite;
+  private final Consumer<StoreDepartment> onSelectDepartment;
+  private final Consumer<Category> onSelectCategory;
 
   private final ArticleDetail detail;
   private final long openedAtMs = System.currentTimeMillis();
@@ -57,23 +76,25 @@ public final class ProductDetailView extends ScrollPane {
   private final Label quantityLabel = new Label("1");
   private final Button minusButton = new Button("−");
   private final Button plusButton = new Button("+");
-  private final Button addToCartButton = new Button("Add to cart");
-  private final Button viewCartButton = new Button("View cart");
+  private final Button addToCartButton = new Button("Add to bag");
+  private final Button viewCartButton = new Button("View bag");
   private final Label actionFeedback = new Label();
   private final Button favoriteButton = new Button();
 
-  private final VBox relatedSection = new VBox(10);
-  private final FlowPane relatedGrid = new FlowPane(14, 14);
-  private final VBox similarSection = new VBox(10);
-  private final FlowPane similarGrid = new FlowPane(14, 14);
+  private final Map<String, RailSlot> railSlots = new LinkedHashMap<>();
+  private final Label emptyRecommendationsNote = new Label(
+      "More recommendations will appear here as more items are added to the catalog.");
 
   private final List<Button> skuButtons = new ArrayList<>();
   private Sku selectedSku;
   private int quantity = 1;
+  private int pendingRails = 0;
 
   public ProductDetailView(
       ArticleDetail detail,
       String sourceRecommendationRequestId,
+      CatalogTaxonomyRegistry taxonomyRegistry,
+      List<RecommendationStrategy> strategies,
       CatalogApi catalogApi,
       CommerceApi commerceApi,
       AppState state,
@@ -82,9 +103,13 @@ public final class ProductDetailView extends ScrollPane {
       Runnable onBack,
       Runnable onOpenCart,
       BiConsumer<ArticleSummary, String> onOpenArticle,
-      Consumer<ArticleSummary> onToggleFavorite) {
+      Consumer<ArticleSummary> onToggleFavorite,
+      Consumer<StoreDepartment> onSelectDepartment,
+      Consumer<Category> onSelectCategory) {
     this.detail = Objects.requireNonNull(detail, "detail");
     this.sourceRecommendationRequestId = sourceRecommendationRequestId;
+    this.taxonomyRegistry = Objects.requireNonNull(taxonomyRegistry, "taxonomyRegistry");
+    this.strategies = Objects.requireNonNull(strategies, "strategies");
     this.catalogApi = Objects.requireNonNull(catalogApi, "catalogApi");
     this.commerceApi = Objects.requireNonNull(commerceApi, "commerceApi");
     this.state = Objects.requireNonNull(state, "state");
@@ -94,49 +119,54 @@ public final class ProductDetailView extends ScrollPane {
     this.onOpenCart = Objects.requireNonNull(onOpenCart, "onOpenCart");
     this.onOpenArticle = Objects.requireNonNull(onOpenArticle, "onOpenArticle");
     this.onToggleFavorite = Objects.requireNonNull(onToggleFavorite, "onToggleFavorite");
+    this.onSelectDepartment = Objects.requireNonNull(onSelectDepartment, "onSelectDepartment");
+    this.onSelectCategory = Objects.requireNonNull(onSelectCategory, "onSelectCategory");
 
-    Button backButton = new Button("← Back to shop");
-    backButton.getStyleClass().add("quiet-button");
-    backButton.setOnAction(event -> onBack.run());
-
-    HBox topBar = new HBox(backButton);
-    topBar.setAlignment(Pos.CENTER_LEFT);
+    HBox breadcrumbBar = buildBreadcrumbBar();
 
     VBox galleryColumn = buildGallery();
     VBox infoColumn = buildInfoColumn();
-    HBox heroRow = new HBox(32, galleryColumn, infoColumn);
+    HBox.setHgrow(infoColumn, Priority.ALWAYS);
+    HBox heroRow = new HBox(36, galleryColumn, infoColumn);
     heroRow.setAlignment(Pos.TOP_LEFT);
 
-    Label relatedTitle = new Label("Related pieces");
-    relatedTitle.getStyleClass().add("section-title");
-    relatedSection.getChildren().addAll(relatedTitle, relatedGrid);
-    relatedSection.setVisible(false);
-    relatedSection.setManaged(false);
+    VBox railsContainer = new VBox(24);
+    for (RecommendationStrategy strategy : strategies) {
+      Label railTitle = new Label(strategy.title(detail, selectedSku));
+      railTitle.getStyleClass().add("section-title");
+      Label railSubtitle = new Label(strategy.subtitle(detail, selectedSku));
+      railSubtitle.getStyleClass().add("rail-subtitle");
+      FlowPane railGrid = new FlowPane(14, 14);
+      VBox section = new VBox(10, new VBox(2, railTitle, railSubtitle), railGrid);
+      section.setVisible(false);
+      section.setManaged(false);
+      RailSlot slot = new RailSlot(strategy, section, railTitle, railSubtitle, railGrid);
+      railSlots.put(strategy.railId(), slot);
+      railsContainer.getChildren().add(section);
+    }
 
-    Label similarTitle = new Label("Similar products");
-    similarTitle.getStyleClass().add("section-title");
-    similarSection.getChildren().addAll(similarTitle, similarGrid);
-    similarSection.setVisible(false);
-    similarSection.setManaged(false);
+    emptyRecommendationsNote.getStyleClass().add("muted");
+    emptyRecommendationsNote.setVisible(false);
+    emptyRecommendationsNote.setManaged(false);
 
-    VBox content = new VBox(26, topBar, heroRow, new Separator(), relatedSection, similarSection);
-    content.setPadding(new Insets(24, 38, 50, 38));
+    VBox content = new VBox(
+        26,
+        breadcrumbBar,
+        heroRow,
+        new Separator(),
+        railsContainer,
+        emptyRecommendationsNote);
+    content.setPadding(new Insets(22, 38, 56, 38));
 
     setContent(content);
-    setFitToWidth(true);
-    getStyleClass().add("store-scroll");
-
-    viewportBoundsProperty()
-        .addListener(
-            (obs, oldBounds, bounds) -> {
-              if (bounds != null && bounds.getWidth() > 120) {
-                double wrapWidth = Math.max(400, bounds.getWidth() - 80);
-                relatedGrid.setPrefWrapLength(wrapWidth);
-                similarGrid.setPrefWrapLength(wrapWidth);
-              }
-            });
-
     loadDiscoveryStrips();
+  }
+
+  @Override
+  protected void onViewportWidthChanged(double wrapWidth) {
+    for (RailSlot slot : railSlots.values()) {
+      slot.grid().setPrefWrapLength(wrapWidth);
+    }
   }
 
   public void flushViewEvent() {
@@ -144,6 +174,44 @@ public final class ProductDetailView extends ScrollPane {
       long dwellMs = Math.max(0L, System.currentTimeMillis() - openedAtMs);
       tracker.trackView(detail.articleId(), sourceRecommendationRequestId, dwellMs);
     }
+  }
+
+  private HBox buildBreadcrumbBar() {
+    Button homeBtn = new Button("Home");
+    homeBtn.getStyleClass().add("breadcrumb-link");
+    homeBtn.setOnAction(event -> onBack.run());
+
+    HBox bar = new HBox(6, homeBtn);
+    bar.setAlignment(Pos.CENTER_LEFT);
+    bar.getStyleClass().add("breadcrumb-bar");
+
+    Optional<StoreDepartment> inferredDept =
+        taxonomyRegistry.resolveDepartmentForCategory(detail.category());
+    if (inferredDept.isPresent()) {
+      StoreDepartment dept = inferredDept.get();
+      Label sepDept = new Label("/");
+      sepDept.getStyleClass().add("breadcrumb-sep");
+      Button deptBtn = new Button(dept.displayName());
+      deptBtn.getStyleClass().add("breadcrumb-link");
+      deptBtn.setOnAction(event -> onSelectDepartment.accept(dept));
+      bar.getChildren().addAll(sepDept, deptBtn);
+    }
+
+    if (detail.category() != null && detail.category().name() != null) {
+      Label sepCat = new Label("/");
+      sepCat.getStyleClass().add("breadcrumb-sep");
+      Button catBtn = new Button(detail.category().name());
+      catBtn.getStyleClass().add("breadcrumb-link");
+      catBtn.setOnAction(event -> onSelectCategory.accept(detail.category()));
+      bar.getChildren().addAll(sepCat, catBtn);
+    }
+
+    Label sepTitle = new Label("/");
+    sepTitle.getStyleClass().add("breadcrumb-sep");
+    Label currentTitle = new Label(detail.title());
+    currentTitle.getStyleClass().add("muted");
+    bar.getChildren().addAll(sepTitle, currentTitle);
+    return bar;
   }
 
   private VBox buildGallery() {
@@ -154,9 +222,9 @@ public final class ProductDetailView extends ScrollPane {
     VBox gallery = new VBox(12, mainImageHolder);
     if (urls.size() > 1) {
       FlowPane thumbs = new FlowPane(8, 8);
-      thumbs.setPrefWrapLength(380);
+      thumbs.setPrefWrapLength(420);
       for (String url : urls) {
-        StackPane thumb = UiHelpers.productImageFrame(url, 68, 78);
+        StackPane thumb = UiHelpers.productImageFrame(url, 72, 84);
         thumb.getStyleClass().add("gallery-thumb");
         thumb.setOnMouseClicked(event -> setMainImage(url));
         thumbs.getChildren().add(thumb);
@@ -167,7 +235,7 @@ public final class ProductDetailView extends ScrollPane {
   }
 
   private void setMainImage(String url) {
-    mainImageHolder.getChildren().setAll(UiHelpers.productImageFrame(url, 380, 440));
+    mainImageHolder.getChildren().setAll(UiHelpers.productImageFrame(url, 420, 500));
   }
 
   private List<String> collectImages() {
@@ -195,11 +263,9 @@ public final class ProductDetailView extends ScrollPane {
     priceLabel.setText(detail.price() == null ? "Price unavailable" : detail.price().display());
     priceLabel.getStyleClass().add("detail-price");
 
-    Label category = new Label(detail.category() == null ? "" : "Category · " + detail.category().name());
+    Label category = new Label(
+        detail.category() == null ? "" : "Category · " + detail.category().name());
     category.getStyleClass().add("muted");
-
-    Label description = new Label(UiHelpers.nonBlank(detail.description(), "No product description available."));
-    description.setWrapText(true);
 
     stockLabel.getStyleClass().add(detail.purchasable() ? "availability" : "muted");
 
@@ -215,6 +281,8 @@ public final class ProductDetailView extends ScrollPane {
     qtyBox.setAlignment(Pos.CENTER_LEFT);
 
     addToCartButton.getStyleClass().add("primary-button");
+    addToCartButton.setMaxWidth(Double.MAX_VALUE);
+    HBox.setHgrow(addToCartButton, Priority.ALWAYS);
     addToCartButton.setOnAction(event -> addToCart());
 
     favoriteButton.getStyleClass().add("quiet-button");
@@ -239,6 +307,20 @@ public final class ProductDetailView extends ScrollPane {
     HBox feedbackRow = new HBox(10, actionFeedback, viewCartButton);
     feedbackRow.setAlignment(Pos.CENTER_LEFT);
 
+    Label descriptionHeading = new Label("Description & fit");
+    descriptionHeading.getStyleClass().add("section-subtitle");
+    Label description = new Label(
+        UiHelpers.nonBlank(detail.description(), "No product description available."));
+    description.setWrapText(true);
+
+    Label deliveryLine1 = new Label("• Complimentary standard delivery for orders from 500,000 ₫");
+    deliveryLine1.getStyleClass().add("muted");
+    Label deliveryLine2 = new Label("• Easy return & refund requests directly from Orders");
+    deliveryLine2.getStyleClass().add("muted");
+    VBox deliveryBox = new VBox(
+        6, descriptionHeading, description, new Separator(), deliveryLine1, deliveryLine2);
+    deliveryBox.getStyleClass().add("delivery-box");
+
     updateSelectionUi();
 
     VBox info = new VBox(
@@ -247,14 +329,14 @@ public final class ProductDetailView extends ScrollPane {
         title,
         priceLabel,
         category,
-        description,
         stockLabel,
         skuSection,
         qtyBox,
         primaryActions,
-        feedbackRow);
-    info.setPrefWidth(480);
-    info.setMaxWidth(540);
+        feedbackRow,
+        deliveryBox);
+    info.setPrefWidth(460);
+    info.setMaxWidth(560);
     return info;
   }
 
@@ -268,15 +350,15 @@ public final class ProductDetailView extends ScrollPane {
       return section;
     }
 
-    Label heading = new Label("Select size & color");
+    Label heading = new Label("Select color & size");
     heading.getStyleClass().add("section-subtitle");
 
     FlowPane chips = new FlowPane(8, 8);
     chips.setPrefWrapLength(460);
     for (Sku sku : skus) {
-      String text = UiHelpers.nonBlank(sku.size(), "One size")
+      String text = UiHelpers.nonBlank(sku.color(), "Standard")
           + " · "
-          + UiHelpers.nonBlank(sku.color(), "Standard");
+          + UiHelpers.nonBlank(sku.size(), "One size");
       Button chip = new Button(text);
       chip.getStyleClass().add("sku-chip");
       boolean available = sku.availableQuantity() > 0 && "IN_STOCK".equalsIgnoreCase(sku.availability());
@@ -295,6 +377,7 @@ public final class ProductDetailView extends ScrollPane {
   }
 
   private void selectSku(Sku sku, Button clickedChip) {
+    String previousColor = selectedSku == null ? null : selectedSku.color();
     selectedSku = sku;
     quantity = 1;
     for (Button chip : skuButtons) {
@@ -303,6 +386,15 @@ public final class ProductDetailView extends ScrollPane {
     clickedChip.getStyleClass().add("sku-chip-selected");
     hideFeedback();
     updateSelectionUi();
+
+    String nextColor = sku.color();
+    if (nextColor != null && !nextColor.isBlank() && !nextColor.equalsIgnoreCase(previousColor)) {
+      for (RailSlot slot : railSlots.values()) {
+        if (slot.strategy().respondsToColorChange()) {
+          runStrategy(slot);
+        }
+      }
+    }
   }
 
   private void changeQuantity(int delta) {
@@ -352,16 +444,16 @@ public final class ProductDetailView extends ScrollPane {
     hideFeedback();
 
     tasks.run(
-        "Adding to cart…",
+        "Adding to bag…",
         () -> addSkuWithRevisionRetry(sku, delta),
         snapshot -> {
           state.applyCart(snapshot);
-          addToCartButton.setText("Add to cart");
+          addToCartButton.setText("Add to bag");
           updateSelectionUi();
-          showFeedback("Added to your cart.", false, true);
+          showFeedback("Added to your bag.", false, true);
         },
         exception -> {
-          addToCartButton.setText("Add to cart");
+          addToCartButton.setText("Add to bag");
           updateSelectionUi();
           showFeedback(tasks.describeError(exception), true, false);
         });
@@ -389,8 +481,7 @@ public final class ProductDetailView extends ScrollPane {
     int existing = current.cart() == null ? 0 : current.cart().quantityForSku(sku.skuId());
     int maxAllowed = Math.min(99, sku.availableQuantity());
     if (existing >= maxAllowed) {
-      throw new ApiException(
-          409, "STOCK_LIMIT_REACHED", null, null, false);
+      throw new ApiException(409, "STOCK_LIMIT_REACHED", null, null, false);
     }
     int target = Math.min(maxAllowed, existing + delta);
     return commerceApi.setCartItemQuantity(
@@ -398,67 +489,65 @@ public final class ProductDetailView extends ScrollPane {
   }
 
   private void loadDiscoveryStrips() {
-    tasks.runSilent(
-        () -> catalogApi.getRelatedRecommendations(detail.articleId(), 4),
-        this::showRelated,
-        ignored -> {
-        });
-    tasks.runSilent(
-        () -> catalogApi.listSimilarArticles(detail.articleId()),
-        this::showSimilar,
-        ignored -> {
-        });
+    pendingRails = railSlots.size();
+    for (RailSlot slot : railSlots.values()) {
+      runStrategy(slot);
+    }
   }
 
-  private void showRelated(Recommendations recommendations) {
-    relatedGrid.getChildren().clear();
-    List<RecommendationItem> items = recommendations == null || recommendations.items() == null
-        ? List.of()
-        : recommendations.items();
-    String requestId = recommendations == null ? null : recommendations.requestId();
+  private void runStrategy(RailSlot slot) {
+    Sku currentSku = selectedSku;
+    slot.titleLabel().setText(slot.strategy().title(detail, currentSku));
+    slot.subtitleLabel().setText(slot.strategy().subtitle(detail, currentSku));
+
+    tasks.runSilent(
+        () -> slot.strategy().fetch(detail, currentSku, catalogApi, RAIL_LIMIT),
+        result -> {
+          renderRailResult(slot, result);
+          onRailSettled();
+        },
+        ignored -> onRailSettled());
+  }
+
+  private void renderRailResult(RailSlot slot, RecommendationRailResult result) {
+    slot.grid().getChildren().clear();
+    List<ArticleSummary> items = result == null || result.items() == null ? List.of() : result.items();
+    String requestId = result == null ? null : result.requestId();
+    Map<String, String> reasons = result == null ? Map.of() : result.reasonByArticleId();
+
     List<String> articleIds = new ArrayList<>();
-    items.stream()
-        .filter(item -> item != null && item.article() != null)
-        .forEach(
-            item -> {
-              articleIds.add(item.article().articleId());
-              relatedGrid
-                  .getChildren()
-                  .add(
-                      ProductCard.recommendationCard(
-                          item.article(),
-                          item.reasonCode(),
-                          state,
-                          a -> onOpenArticle.accept(a, requestId),
-                          onToggleFavorite));
-            });
-    tracker.trackImpressions("rec:RELATED:" + detail.articleId(), articleIds, requestId);
-    boolean visible = !relatedGrid.getChildren().isEmpty();
-    relatedSection.setVisible(visible);
-    relatedSection.setManaged(visible);
+    for (ArticleSummary article : items) {
+      articleIds.add(article.articleId());
+      slot.grid()
+          .getChildren()
+          .add(
+              ProductCard.recommendationCard(
+                  article,
+                  reasons.get(article.articleId()),
+                  state,
+                  a -> onOpenArticle.accept(a, requestId),
+                  onToggleFavorite));
+    }
+    tracker.trackImpressions(
+        slot.strategy().railId() + ":" + detail.articleId(), articleIds, requestId);
+
+    boolean visible = !slot.grid().getChildren().isEmpty();
+    slot.section().setVisible(visible);
+    slot.section().setManaged(visible);
   }
 
-  private void showSimilar(ArticlePage page) {
-    similarGrid.getChildren().clear();
-    List<ArticleSummary> items = page == null || page.items() == null ? List.of() : page.items();
-    items.forEach(
-        article -> similarGrid
-            .getChildren()
-            .add(
-                ProductCard.recommendationCard(
-                    article, null, state, a -> onOpenArticle.accept(a, null), onToggleFavorite)));
-    tracker.trackImpressions(
-        "similar:" + detail.articleId(),
-        items.stream().map(ArticleSummary::articleId).toList(),
-        null);
-    boolean visible = !similarGrid.getChildren().isEmpty();
-    similarSection.setVisible(visible);
-    similarSection.setManaged(visible);
+  private void onRailSettled() {
+    pendingRails = Math.max(0, pendingRails - 1);
+    if (pendingRails == 0) {
+      boolean anyVisible = railSlots.values().stream().anyMatch(slot -> slot.section().isVisible());
+      emptyRecommendationsNote.setVisible(!anyVisible);
+      emptyRecommendationsNote.setManaged(!anyVisible);
+    }
   }
 
   private void updateFavoriteButton() {
     boolean saved = state.isFavorite(detail.articleId());
-    favoriteButton.setText(saved ? "♥ Saved in favorites" : "♡ Save to favorites");
+    favoriteButton.setText(saved ? "♥ Saved" : "♡ Save");
   }
 
   private ArticleSummary asSummary() {
@@ -474,7 +563,7 @@ public final class ProductDetailView extends ScrollPane {
 
   private void showFeedback(String message, boolean error, boolean showCartLink) {
     String display = "STOCK_LIMIT_REACHED".equals(message) || message.contains("STOCK_LIMIT_REACHED")
-        ? "You already have the maximum available stock for this variant in your cart."
+        ? "You already have the maximum available stock for this variant in your bag."
         : message;
     actionFeedback.getStyleClass().removeAll("inline-error", "inline-success");
     actionFeedback.getStyleClass().add(error ? "inline-error" : "inline-success");
