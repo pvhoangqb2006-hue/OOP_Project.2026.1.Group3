@@ -129,7 +129,9 @@ public final class TrackingService {
    * Ghi một sự kiện của người mua hiện tại; sự kiện không hợp lệ được báo lỗi thay vì trả kết quả.
    */
   public EventResult record(EventCommand command) {
-    EventResult result = tx.write(() -> accept(shoppers.current().ownerKey(), command));
+    EventResult result = tx.durableRecommendationRecords()
+        ? tx.recommendationWrite(() -> accept(shoppers.current().ownerKey(), command))
+        : tx.write(() -> accept(shoppers.current().ownerKey(), command));
     if (result.status() == Status.REJECTED) {
       if ("EVENT_ID_CONFLICT".equals(result.code())) throw new ConflictException(result.code());
       throw new ValidationException(result.code());
@@ -144,11 +146,11 @@ public final class TrackingService {
     Guard.notNull(commands, "Events");
     if (commands.isEmpty() || commands.size() > MAX_BATCH)
       throw new ValidationException("INVALID_BATCH_SIZE");
-    return tx.write(
-        () -> {
+    java.util.function.Supplier<List<EventResult>> action = () -> {
           String owner = shoppers.current().ownerKey();
           return commands.stream().map(command -> accept(owner, command)).toList();
-        });
+        };
+    return tx.durableRecommendationRecords() ? tx.recommendationWrite(action) : tx.write(action);
   }
 
   /**
@@ -211,8 +213,8 @@ public final class TrackingService {
     if (error != null) return new EventResult(eventId, Status.REJECTED, error);
     Product product = products.getById(command.productId());
     Instant now = clock.instant();
-    events.insert(
-        new InteractionEvent(
+    try {
+      events.insert(new InteractionEvent(
             eventId,
             owner,
             type,
@@ -222,6 +224,13 @@ public final class TrackingService {
             command.occurredAt(),
             now,
             false));
+    } catch (ConflictException duplicate) {
+      // Independent SQL impression writers can race on the same event_id.
+      var committed = events.findById(eventId).orElseThrow(() -> duplicate);
+      return committed.getFingerprint().equals(fingerprint)
+          ? new EventResult(eventId, Status.DUPLICATE, null)
+          : new EventResult(eventId, Status.REJECTED, "EVENT_ID_CONFLICT");
+    }
     updateBehavior(owner, type, product, now);
     prune();
     return new EventResult(eventId, Status.ACCEPTED, null);

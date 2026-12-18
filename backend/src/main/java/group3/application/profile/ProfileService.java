@@ -103,7 +103,7 @@ public final class ProfileService {
    */
   public boolean isUsable(String profileId) {
     if (profileId == null) return false;
-    return tx.read(
+    return tx.catalogRead(
         () -> profiles.findById(profileId).filter(p -> p.isUsable(clock.instant())).isPresent());
   }
 

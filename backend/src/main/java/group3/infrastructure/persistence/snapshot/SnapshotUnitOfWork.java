@@ -27,7 +27,7 @@ public abstract class SnapshotUnitOfWork implements UnitOfWork {
   /**
    * Toàn bộ dữ liệu có thể tuần tự hóa để chụp và commit cùng nhau.
    */
-  static final class State implements Serializable {
+  protected static final class State implements Serializable {
     @Serial
     private static final long serialVersionUID = 1L;
     // Các bảng thực thể theo tên, mỗi bảng tra cứu thực thể bằng ID.
@@ -42,7 +42,7 @@ public abstract class SnapshotUnitOfWork implements UnitOfWork {
    * @param state Bản chụp dữ liệu của giao dịch.
    * @param writable Có cho phép cập nhật dữ liệu hay không.
    */
-  private record Scope(State state, boolean writable, Transaction transaction) {}
+  private record Scope(State state, boolean writable, boolean sqlWritable, Transaction transaction) {}
 
   private final ThreadLocal<Scope> scope = new ThreadLocal<>();
 
@@ -53,6 +53,10 @@ public abstract class SnapshotUnitOfWork implements UnitOfWork {
     void store(byte[] payload);
 
     default void storeUsers(Collection<BaseEntity> users) {}
+
+    default void syncRecommendationPurchases(Collection<BaseEntity> orders) {}
+    default void captureRecommendationPurchases(Collection<BaseEntity> orders) {}
+    default void prepareRecommendationSnapshot(State state) {}
   }
 
   /**
@@ -88,7 +92,11 @@ public abstract class SnapshotUnitOfWork implements UnitOfWork {
       State working = payload == null ? new State() : decode(payload);
       byte[] products = writable ? bytes(working.tables.get("products")) : null;
       byte[] categories = writable ? bytes(working.tables.get("categories")) : null;
-      scope.set(new Scope(working, writable, transaction));
+      if (writable) {
+        var orders = working.tables.get("orders");
+        transaction.captureRecommendationPurchases(orders == null ? List.of() : orders.values());
+      }
+      scope.set(new Scope(working, writable, writable, transaction));
       try {
         T result = action.get();
         if (writable) {
@@ -100,12 +108,49 @@ public abstract class SnapshotUnitOfWork implements UnitOfWork {
           if (!Arrays.equals(payload, updated)) transaction.store(updated);
           var users = working.tables.get("users");
           transaction.storeUsers(users == null ? List.of() : users.values());
+          var orders = working.tables.get("orders");
+          transaction.syncRecommendationPurchases(orders == null ? List.of() : orders.values());
+          transaction.prepareRecommendationSnapshot(working);
         }
         return result;
       } finally {
         scope.remove();
       }
     });
+  }
+
+  /** Only use the shared graph through getters. Snapshot repositories cannot mutate it. */
+  protected final <T> T readSharedSnapshot(State state, Transaction transaction, boolean sqlWritable, Supplier<T> action) {
+    if (scope.get() != null) throw new IllegalStateException("Shared snapshot requires an independent transaction");
+    scope.set(new Scope(state, false, sqlWritable, transaction));
+    try { return action.get(); }
+    finally { scope.remove(); }
+  }
+
+  protected final State decodeState(byte[] payload) { return payload == null ? new State() : decode(payload); }
+  protected final boolean inTransaction() { return scope.get() != null; }
+
+  /** A detached graph for recommendation getters; reuse the catalog when its own revision is unchanged. */
+  protected final State recommendationSnapshot(State working, State previous) {
+    State result = new State();
+    result.catalogRevision = working.catalogRevision;
+    var products = working.tables.get("products");
+    if (products != null) {
+      if (previous != null && previous.catalogRevision == working.catalogRevision && previous.tables.containsKey("products"))
+        result.tables.put("products", previous.tables.get("products"));
+      else result.tables.put("products", decode(bytes(products)));
+    }
+    var categories = working.tables.get("categories");
+    if (categories != null) {
+      if (previous != null && previous.catalogRevision == working.catalogRevision && previous.tables.containsKey("categories"))
+        result.tables.put("categories", previous.tables.get("categories"));
+      else result.tables.put("categories", decode(bytes(categories)));
+    }
+    for (String name : List.of("users", "profiles", "wishlists")) {
+      var table = working.tables.get(name);
+      if (table != null) result.tables.put(name, decode(bytes(table)));
+    }
+    return result;
   }
 
   /**
@@ -143,8 +188,14 @@ public abstract class SnapshotUnitOfWork implements UnitOfWork {
   }
 
   protected final Transaction transaction(boolean write) {
-    return requireScope(write).transaction();
+    Scope current = requireScope(false);
+    if (write && !current.sqlWritable()) throw new IllegalStateException("Writable SQL transaction required");
+    return current.transaction();
   }
+
+  protected final boolean sqlWritable() { return requireScope(false).sqlWritable(); }
+  protected final byte[] encodeDetached(Serializable value) { return bytes(value); }
+  protected final <T> T decodeDetached(byte[] payload) { return decode(payload); }
 
   private Scope requireScope(boolean write) {
     Scope current = scope.get();

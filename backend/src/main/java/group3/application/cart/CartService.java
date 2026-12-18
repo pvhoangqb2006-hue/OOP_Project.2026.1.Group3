@@ -74,7 +74,7 @@ public final class CartService {
    * Đọc giỏ của người mua hiện tại.
    */
   public Cart viewCart() {
-    return tx.read(() -> shoppers.current().cart());
+    return tx.catalogRead(() -> tx.snapshot(shoppers.current().cart()));
   }
 
   /**

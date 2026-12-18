@@ -53,6 +53,8 @@ public class DemoIntegrationConfiguration {
             environment.getProperty("fashion.recommendation.connect-timeout-ms", Long.class, 300L)),
         Duration.ofMillis(
             environment.getProperty("fashion.recommendation.timeout-ms", Long.class, 800L)),
+        Duration.ofMillis(
+            environment.getProperty("fashion.recommendation.catalog-sync-timeout-ms", Long.class, 2000L)),
         environment.getProperty("fashion.recommendation.supported-major-version", Integer.class, 1));
   }
 }

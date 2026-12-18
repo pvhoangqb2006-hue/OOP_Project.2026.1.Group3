@@ -114,13 +114,13 @@ public class CatalogService {
    * Chỉ trả chi tiết sản phẩm đang bán; ẩn sản phẩm chưa duyệt hoặc đã gỡ bằng lỗi không tìm thấy.
    */
   public Product viewProductDetails(String productId) {
-    return tx.read(
+    return tx.catalogRead(
         () -> {
           Product product = products.getById(productId);
           if (!product.isOnSale()) {
             throw new NotFoundException("Sản phẩm không tồn tại hoặc đã ngừng bán");
           }
-          return product;
+          return tx.snapshot(product);
         });
   }
 
@@ -128,20 +128,14 @@ public class CatalogService {
    * Lấy các biến thể của sản phẩm đang bán.
    */
   public List<ProductVariant> viewProductVariants(String productId) {
-    return tx.read(
-        () -> {
-          return viewProductDetails(productId).getVariants();
-        });
+    return viewProductDetails(productId).getVariants();
   }
 
   /**
    * Lấy danh sách ảnh của sản phẩm đang bán.
    */
   public List<String> inspectProductImages(String productId) {
-    return tx.read(
-        () -> {
-          return viewProductDetails(productId).getImages();
-        });
+    return viewProductDetails(productId).getImages();
   }
 
   /**
@@ -197,10 +191,10 @@ public class CatalogService {
    * Gợi ý tối đa 4 sản phẩm cùng danh mục còn hàng, ưu tiên giá gần sản phẩm đang xem.
    */
   public List<Product> viewSimilarProducts(String productId) {
-    return tx.read(
+    return tx.catalogRead(
         () -> {
           Product product = viewProductDetails(productId);
-          return browseProducts().stream()
+          return products.findAll().stream().filter(Product::isOnSale)
               .filter(
                   other ->
                       other.getTotalStock() > 0
@@ -211,6 +205,7 @@ public class CatalogService {
                       other ->
                           other.getPrice().amount().subtract(product.getPrice().amount()).abs()))
               .limit(SUGGESTION_LIMIT)
+              .map(tx::snapshot)
               .collect(Collectors.toList());
         });
   }
@@ -219,9 +214,9 @@ public class CatalogService {
    * Đọc toàn bộ danh mục trong giao dịch.
    */
   public List<Category> getCategories() {
-    return tx.read(
+    return tx.catalogRead(
         () -> {
-          return categories.findAll();
+          return categories.findAll().stream().map(tx::snapshot).toList();
         });
   }
 
@@ -246,7 +241,7 @@ public class CatalogService {
    * vân tay truy vấn và vị trí đã đọc; catalog hoặc truy vấn thay đổi thì con trỏ cũ hết hiệu lực.
    */
   public Page page(CatalogQuery query, String cursor, int limit) {
-    return tx.read(
+    return tx.catalogRead(
         () -> {
           if (limit < 1 || limit > 50) throw new ValidationException("INVALID_LIMIT");
           CatalogQuery criteria = query == null ? CatalogQuery.all() : query;
@@ -259,7 +254,7 @@ public class CatalogService {
                   .filter(criteria::matches)
                   .sorted(criteria.comparator())
                   .toList();
-          List<Product> selected = matched.stream().skip(offset).limit(limit).toList();
+          List<Product> selected = matched.stream().skip(offset).limit(limit).map(tx::snapshot).toList();
           int end = offset + selected.size();
           String next = end < matched.size() ? encodeCursor(revision, filter, end) : null;
           return new Page(selected, next, "" + revision);

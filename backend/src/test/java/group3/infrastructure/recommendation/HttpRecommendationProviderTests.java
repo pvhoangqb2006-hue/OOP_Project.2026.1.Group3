@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -107,6 +108,38 @@ class HttpRecommendationProviderTests {
     var provider =
         serve(200, "{\"version\":\"1.0\",\"items\":[],\"fallback\":true}", 0);
     assertEquals("COMPONENT_FALLBACK", provider.recommend(context()).fallbackReason());
+  }
+
+  @Test
+  void reusesAcknowledgedCatalogAndResendsAfterEviction() throws Exception {
+    var initial = context();
+    var catalog = new RecommendationContext.CatalogScope(List.of("p-1"),Map.of(),"catalog-1");
+    var context = new RecommendationContext(initial.requestId(),initial.placement(),initial.subjectId(),initial.anchor(),
+        initial.cartProductIds(),initial.recentProductIds(),initial.preferredCategoryIds(),initial.preferredBrands(),
+        initial.boughtTogether(),initial.candidates(),initial.limit(),null,catalog);
+    var calls = new AtomicInteger();
+    var bodies = new java.util.concurrent.CopyOnWriteArrayList<Map<?,?>>();
+    server = HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+    server.createContext("/v1/recommendations", exchange -> {
+      bodies.add((Map<?,?>)Json.parse(new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8)));
+      int call = calls.incrementAndGet();
+      byte[] bytes = (call==2 ? "{\"error\":\"UNKNOWN_CATALOG\"}" :
+          "{\"version\":\"1.2.0\",\"items\":[],\"catalog_cache_key\":\"catalog-1\"}").getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(call==2 ? 409 : 200,bytes.length);
+      exchange.getResponseBody().write(bytes); exchange.close();
+    });
+    server.start();
+    var provider = new HttpRecommendationProvider(URI.create("http://127.0.0.1:"+server.getAddress().getPort()+"/v1/recommendations"),Duration.ofMillis(300),Duration.ofSeconds(2),1);
+    provider.recommend(context);
+    provider.recommend(context);
+    provider.recommend(context);
+    assertEquals(4,calls.get());
+    assertEquals("catalog-1",bodies.get(0).get("catalog_key"));
+    assertTrue(bodies.get(0).containsKey("catalog"));
+    assertEquals("catalog-1",bodies.get(1).get("catalog_ref"));
+    assertFalse(bodies.get(1).containsKey("catalog"));
+    assertTrue(bodies.get(2).containsKey("catalog"));
+    assertEquals("catalog-1",bodies.get(3).get("catalog_ref"));
   }
 
   @Test

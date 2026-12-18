@@ -56,7 +56,7 @@ public final class AccountService {
    * Đọc hồ sơ của tài khoản đang xác thực và hoạt động.
    */
   public User viewProfile() {
-    return tx.read(access::user);
+    return tx.catalogRead(() -> tx.snapshot(access.user()));
   }
 
   /**

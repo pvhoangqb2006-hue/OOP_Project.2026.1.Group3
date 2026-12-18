@@ -22,6 +22,7 @@ import group3.application.profile.ProfileService;
 import group3.application.profile.ShopperContext;
 import group3.application.promotion.VoucherService;
 import group3.application.recommendation.RecommendationService;
+import group3.application.recommendation.RecommendationSignals;
 import group3.application.refund.RefundService;
 import group3.application.report.ReportService;
 import group3.application.security.AccessPolicy;
@@ -41,6 +42,7 @@ import group3.domain.refund.RefundRequest;
 import group3.domain.tracking.BehaviorProfile;
 import group3.domain.tracking.InteractionEvent;
 import group3.domain.wishlist.Wishlist;
+import group3.infrastructure.recommendation.HttpRecommendationProvider;
 import java.time.Clock;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -207,12 +209,16 @@ public class ApplicationServicesConfiguration {
       Repository<Order> orders,
       Repository<BehaviorProfile> behaviors,
       Repository<RecommendationRecord> records,
+      Repository<InteractionEvent> events,
       UnitOfWork tx,
       ShopperContext shoppers,
+      CurrentProfile sessions,
       RecommendationProvider provider,
       Clock clock) {
+    RecommendationSignals signals = provider instanceof HttpRecommendationProvider || events instanceof group3.application.port.recommendation.RecommendationSignalReader
+        ? new RecommendationSignals(events, orders, sessions) : null;
     return new RecommendationService(
-        products, orders, behaviors, records, tx, shoppers, provider, clock);
+        products, orders, behaviors, records, tx, shoppers, provider, clock, signals);
   }
 
   /**

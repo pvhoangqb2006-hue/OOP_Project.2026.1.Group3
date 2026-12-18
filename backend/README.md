@@ -144,6 +144,7 @@ $env:FASHION_RECOMMENDATION_PROVIDER = 'http'
 | `fashion.recommendation.provider` | `rules` | `rules` hoặc `http` |
 | `fashion.recommendation.url` | `http://localhost:8001/v1/recommendations` | Endpoint của dịch vụ |
 | `fashion.recommendation.connect-timeout-ms` / `timeout-ms` | `300` / `800` | Thời gian chờ kết nối và tổng thời gian một lần gọi |
+| `fashion.recommendation.catalog-sync-timeout-ms` | `2000` | Thời gian chờ lần đồng bộ catalog mới hoặc sau restart dịch vụ |
 | `fashion.recommendation.supported-major-version` | `1` | Phiên bản chính của hợp đồng được chấp nhận |
 
 Hợp đồng v1: backend gửi `POST` JSON gồm `request_id`, `placement`, `subject_id` (đã băm), `anchor`, `cart_product_ids`, `recent_product_ids`, `preferred_category_ids`, `preferred_brands`, `bought_together`, `candidates` (tối đa 200 sản phẩm đang bán, còn hàng) và `limit`. Dịch vụ trả `version`, `items` gồm `product_id`, `score`, `reason_code`, có thể kèm `fallback`, `fallback_reason`, `processing_ms`.
@@ -162,9 +163,9 @@ CI/CD triển khai, health/metrics, rate limiting, cache, kiểm thử tải và
 
 ## PostgreSQL profile
 
-Apply [migrations V004–V006](../database/README.md#backend-api-persistence)
+Apply [migrations V004–V007](../database/README.md#backend-api-persistence)
 to the target PostgreSQL database. Apply V001–V003 first if you want to import
-the H&M catalog. V004–V006 also support a database without the catalog.
+the H&M catalog. V004–V007 also support a database without the catalog.
 
 For a database hosted by another team member, use its reachable LAN or VPN
 hostname in `DB_URL`. On the database host, set `listen_addresses` to the LAN
@@ -206,7 +207,12 @@ GRANT USAGE ON SEQUENCE public.users_id_seq TO fashion_backend;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.backend_http_session,
     public.backend_http_session_attributes TO fashion_backend;
 GRANT SELECT, INSERT ON public.backend_interaction_events TO fashion_backend;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.backend_recommendation_records TO fashion_backend;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.backend_recommendation_purchases TO fashion_backend;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.backend_behavior_profiles TO fashion_backend;
 ```
+
+The packaged CPU recommendation service, its deployment Compose file and the verified refit artifact are in [deployment/recommendation](../deployment/recommendation/README.md). The Java HTTP provider automatically reuses the versioned catalog cache and resends it when the service restarts. PostgreSQL stores each recommendation request separately, so recording recommendations does not rewrite the whole store state.
 
 For the optional catalog import, also grant `SELECT` on `products`,
 `product_types`, `colours`, `sizes`, `product_variants`, and `product_images`

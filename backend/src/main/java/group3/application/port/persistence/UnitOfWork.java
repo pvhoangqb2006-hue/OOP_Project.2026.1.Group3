@@ -24,6 +24,17 @@ public interface UnitOfWork {
    */
   <T> T write(Supplier<T> action);
 
+  /** Read the current recommendation inputs; durable adapters may use a revision-validated snapshot. */
+  default <T> T recommendationRead(Supplier<T> action) { return read(action); }
+
+  /** Bounded public catalog reads can share the same revision-validated read snapshot. */
+  default <T> T catalogRead(Supplier<T> action) { return read(action); }
+
+  /** Revalidate inventory and append the recommendation record in a separate transaction. */
+  default <T> T recommendationWrite(Supplier<T> action) { return write(action); }
+
+  default boolean durableRecommendationRecords() { return false; }
+
   /**
    * Chạy thao tác ghi không có giá trị trả về bằng cách bọc vào write().
    */

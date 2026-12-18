@@ -4,6 +4,8 @@ import group3.application.port.persistence.Repository;
 import group3.application.port.persistence.UnitOfWork;
 import group3.application.port.recommendation.RecommendationContext;
 import group3.application.port.recommendation.RecommendationContext.Candidate;
+import group3.application.port.recommendation.RecommendationContext.CatalogScope;
+import group3.application.port.recommendation.RecommendationContext.ProductText;
 import group3.application.port.recommendation.RecommendationException;
 import group3.application.port.recommendation.RecommendationProvider;
 import group3.application.port.recommendation.RecommendationResult;
@@ -30,9 +32,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Điều phối một lượt gợi ý: lập ngữ cảnh từ catalog, giỏ và hồ sơ hành vi; gọi thành phần gợi ý ngoài giao
@@ -42,6 +46,8 @@ import java.util.UUID;
 public final class RecommendationService {
   // Số ứng viên tối đa gửi cho thành phần gợi ý.
   private static final int MAX_CANDIDATES = 200;
+  private static final Pattern HM_ARTICLE = Pattern.compile("[0-9]{10}");
+  private static final String HM_CATEGORY = "hm-type-";
   // Số bản ghi kiểm tra tối đa giữ trong kho RAM.
   public static final int MAX_RECORDS = 1000;
   // Số lần lỗi liên tiếp để tạm ngừng gọi thành phần gợi ý.
@@ -86,7 +92,9 @@ public final class RecommendationService {
    * @param context Ngữ cảnh gửi cho thành phần gợi ý.
    * @param ownerKey Khóa chủ sở hữu, có thể null.
    */
-  private record Prepared(RecommendationContext context, String ownerKey) {}
+  private record Prepared(RecommendationContext context, String ownerKey, Set<String> allowed) {}
+
+  private record CatalogData(long revision, List<Candidate> byPopularity, Set<String> eligible, CatalogScope scope) {}
 
   // Repository lưu sản phẩm cùng các biến thể.
   private final Repository<Product> products;
@@ -106,6 +114,8 @@ public final class RecommendationService {
   private final RecommendationProvider fallback = new RuleBasedRecommendationProvider();
   // Nguồn thời gian được truyền vào để kiểm soát hạn và hỗ trợ kiểm thử.
   private final Clock clock;
+  private final RecommendationSignals signals;
+  private volatile CatalogData cachedCatalog;
   // Số lần lỗi liên tiếp của thành phần chính.
   private int consecutiveFailures;
   // Thời điểm được gọi lại thành phần chính sau khi tạm ngừng, null nếu đang hoạt động.
@@ -123,6 +133,19 @@ public final class RecommendationService {
       ShopperContext shoppers,
       RecommendationProvider provider,
       Clock clock) {
+    this(products, orders, behaviors, records, tx, shoppers, provider, clock, null);
+  }
+
+  public RecommendationService(
+      Repository<Product> products,
+      Repository<Order> orders,
+      Repository<BehaviorProfile> behaviors,
+      Repository<RecommendationRecord> records,
+      UnitOfWork tx,
+      ShopperContext shoppers,
+      RecommendationProvider provider,
+      Clock clock,
+      RecommendationSignals signals) {
     this.products = products;
     this.orders = orders;
     this.behaviors = behaviors;
@@ -131,6 +154,7 @@ public final class RecommendationService {
     this.shoppers = shoppers;
     this.provider = Guard.notNull(provider, "Recommendation provider");
     this.clock = clock;
+    this.signals = signals;
   }
 
   /**
@@ -143,15 +167,14 @@ public final class RecommendationService {
     if (placement == RecommendationPlacement.RELATED) Guard.notBlank(anchorProductId, "Product");
     long started = System.nanoTime();
     Prepared prepared =
-        tx.read(
+        tx.recommendationRead(
             () ->
                 prepare(
                     placement,
                     placement == RecommendationPlacement.RELATED ? anchorProductId : null,
                     limit));
     RecommendationContext context = prepared.context();
-    Set<String> allowed = new LinkedHashSet<>();
-    context.candidates().forEach(c -> allowed.add(c.productId()));
+    Set<String> allowed = prepared.allowed();
     String fallbackReason = null;
     List<RecommendationResult.Item> chosen = List.of();
     String version = RuleBasedRecommendationProvider.VERSION;
@@ -184,7 +207,7 @@ public final class RecommendationService {
     String reason = fallbackReason;
     String finalVersion = version;
     List<RecommendationResult.Item> ranked = chosen;
-    return tx.write(() -> store(prepared, ranked, finalVersion, reason, latency));
+    return tx.recommendationWrite(() -> store(prepared, ranked, finalVersion, reason, latency));
   }
 
   /**
@@ -220,39 +243,90 @@ public final class RecommendationService {
     if (anchor != null) excluded.add(anchor.getId());
     if (placement == RecommendationPlacement.CART) cart.forEach(p -> excluded.add(p.getId()));
     String anchorCategory = anchor == null ? null : anchor.getCategory().getId();
-    List<Candidate> candidates =
-        products.findAll().stream()
-            .filter(p -> p.isOnSale() && p.getTotalStock() > 0 && !excluded.contains(p.getId()))
-            .sorted(
-                Comparator.comparing(
-                        (Product p) ->
-                            !(p.getCategory().getId().equals(anchorCategory)
-                                || categories.contains(p.getCategory().getId())))
-                    .thenComparing(Comparator.comparingInt(Product::getSoldCount).reversed())
-                    .thenComparing(Product::getId))
-            .limit(MAX_CANDIDATES)
-            .map(RecommendationService::candidate)
-            .toList();
+    List<String> cartIds = cart.stream().map(Product::getId).toList();
+    List<String> recentIds = behavior == null ? List.of() : behavior.getRecentProducts();
+    CatalogData data = catalogData();
+    Set<String> selectedCategories = new LinkedHashSet<>(categories);
+    if (anchorCategory != null) selectedCategories.add(anchorCategory);
+    List<Candidate> candidates = java.util.stream.Stream.concat(
+        data.byPopularity().stream().filter(p -> selectedCategories.contains(p.categoryId())),
+        data.byPopularity().stream().filter(p -> !selectedCategories.contains(p.categoryId())))
+        .filter(p -> !excluded.contains(p.productId())).limit(MAX_CANDIDATES).toList();
+    RecommendationContext.Signals evidence = null;
+    CatalogScope catalog = null;
+    if (signals != null) {
+      evidence = signals.collect(shopper, data.eligible(), clock.instant());
+      catalog = data.scope();
+    }
     RecommendationContext context =
         new RecommendationContext(
             UUID.randomUUID().toString(),
             placement,
             owner == null ? null : Fingerprint.of("subject", owner),
             anchor == null ? null : candidate(anchor),
-            cart.stream().map(Product::getId).toList(),
-            behavior == null ? List.of() : behavior.getRecentProducts(),
+            cartIds,
+            recentIds,
             List.copyOf(categories),
             List.copyOf(brands),
             anchor == null ? Map.of() : boughtTogether(anchor),
             candidates,
-            limit);
-    return new Prepared(context, owner);
+            limit,
+            evidence,
+            catalog);
+    Set<String> allowed;
+    if (catalog == null) allowed = Set.copyOf(candidates.stream().map(Candidate::productId).toList());
+    else if (excluded.isEmpty()) allowed = data.eligible();
+    else {
+      allowed = new java.util.HashSet<>(data.eligible());
+      allowed.removeAll(excluded);
+    }
+    return new Prepared(context, owner, allowed);
+  }
+
+  /**
+   * Truyền toàn bộ ID đủ điều kiện. Sản phẩm H&M đã có vector trong artifact tạo từ cùng bản catalog.
+   */
+  private CatalogData catalogData() {
+    long revision = tx.catalogRevision();
+    CatalogData data = cachedCatalog;
+    if (data != null && data.revision() == revision) return data;
+    synchronized (this) {
+      data = cachedCatalog;
+      if (data != null && data.revision() == revision) return data;
+      CatalogData fresh = createCatalog(revision, products.findAll(), data);
+      if (data == null || revision > data.revision()) cachedCatalog = fresh;
+      return fresh;
+    }
+  }
+
+  private static CatalogData createCatalog(long revision, List<Product> allProducts, CatalogData previous) {
+    List<Candidate> candidates = allProducts.stream().filter(p -> p.isOnSale() && p.getTotalStock() > 0)
+        .sorted(Comparator.comparingInt(Product::getSoldCount).reversed().thenComparing(Product::getId))
+        .map(RecommendationService::candidate).toList();
+    List<String> ids = candidates.stream().map(Candidate::productId).sorted().toList();
+    Map<String, ProductText> metadata = new HashMap<>();
+    for (Product product : allProducts) {
+      String id = product.getId();
+      String category = product.getCategory().getId();
+      String sourceType = category.startsWith(HM_CATEGORY) ? category.substring(HM_CATEGORY.length()) : "";
+      if (!sourceType.isEmpty() && HM_ARTICLE.matcher(id).matches()) continue;
+      metadata.put(id, new ProductText(product.getName(), Objects.toString(product.getDescription(), ""),
+          product.getCategory().getName(), sourceType));
+    }
+    // Sales and price changes can change fallback candidates without changing model eligibility or text.
+    if (previous != null && previous.scope().eligibleProductIds().equals(ids) && previous.scope().metadata().equals(metadata))
+      return new CatalogData(revision,candidates,previous.eligible(),previous.scope());
+    return new CatalogData(revision, candidates, Set.copyOf(ids), new CatalogScope(ids, metadata, UUID.randomUUID().toString()));
   }
 
   /**
    * Đếm số đơn đã giao và đã trả tiền có mua chung từng sản phẩm với sản phẩm gốc.
    */
   private Map<String, Integer> boughtTogether(Product anchor) {
+    if (signals != null) {
+      var indexed = signals.indexedBoughtTogether(anchor.getId());
+      if (indexed != null) return indexed;
+    }
     Map<String, Integer> counts = new HashMap<>();
     for (Order order : orders.findAll()) {
       if (order.getStatus() != OrderStatus.DELIVERED || !order.getPayment().isPaid()) continue;
@@ -293,7 +367,7 @@ public final class RecommendationService {
       products
           .findById(item.productId())
           .filter(p -> p.isOnSale() && p.getTotalStock() > 0)
-          .ifPresent(p -> items.add(new Recommendation(p, reasonCode(item.reasonCode()))));
+          .ifPresent(p -> items.add(new Recommendation(tx.snapshot(p), reasonCode(item.reasonCode()))));
     records.insert(
         new RecommendationRecord(
             context.requestId(),
@@ -305,12 +379,12 @@ public final class RecommendationService {
             fallbackReason,
             latency,
             clock.instant()));
-    List<RecommendationRecord> all = records.findAll();
-    if (all.size() > MAX_RECORDS)
-      all.stream()
-          .sorted(Comparator.comparing(RecommendationRecord::getCreatedAt))
-          .limit(all.size() - (long) MAX_RECORDS)
-          .forEach(records::delete);
+    if (!tx.durableRecommendationRecords()) {
+      List<RecommendationRecord> all = records.findAll();
+      if (all.size() > MAX_RECORDS)
+        all.stream().sorted(Comparator.comparing(RecommendationRecord::getCreatedAt))
+            .limit(all.size() - (long) MAX_RECORDS).forEach(records::delete);
+    }
     return new Recommendations(
         context.requestId(), context.placement(), version, fallbackReason, List.copyOf(items));
   }

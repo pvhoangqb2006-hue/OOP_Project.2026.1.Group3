@@ -146,7 +146,8 @@ public final class demo {
         env.put("FASHION_LOCAL_DB_PASSWORD", password);
         run(process("docker", "compose", "up", "-d", "--wait", "database"));
         for (String migration : List.of("V005__persist_backend_users.sql",
-                "V006__persist_backend_sessions_and_events.sql")) {
+                "V006__persist_backend_sessions_and_events.sql",
+                "V007__realtime_recommendations.sql")) {
             run(process("docker", "compose", "exec", "-T", "database", "psql", "-Xq",
                     "-v", "ON_ERROR_STOP=1", "-U", "fashion_local", "-d", "fashion_store")
                     .redirectInput(root.resolve("database/migrations").resolve(migration).toFile()));

@@ -281,7 +281,7 @@ public interface RecommendationProvider {
 }
 ```
 
-The backend uses a mock provider during development. The production component will be added only after it has been completed and packaged.
+The backend supports a rule-based provider and an HTTP recommendation service. The packaged cohort-tuned H&M CPU service is available in [deployment/recommendation](deployment/recommendation/README.md).
 
 ### High-level integration contract
 
@@ -300,13 +300,13 @@ Complete product metadata remains the responsibility of the Java backend and is 
 
 | Item | Status |
 | --- | --- |
-| Java integration interface | Planned |
-| Mock provider | Planned |
-| Packaged recommendation component | Not yet published |
-| Integration tests | Awaiting the completed package |
+| Java integration interface | Implemented |
+| Mock provider | Implemented |
+| Packaged recommendation component | Verified refit release |
+| Integration tests | Java, Python and PostgreSQL |
 | Production deployment | Not deployed |
 
-Detailed technical information will be added only after the component is complete and approved for publication.
+Apply database migration V007 and follow the recommendation deployment guide to run alongside an existing PostgreSQL server.
 
 ---
 
@@ -402,7 +402,7 @@ fashion-ecommerce/
 └── README.md
 ```
 
-Keep folders only when they contain useful source, assets, or documentation. Add migration, seed, deployment, and cross-system test directories when the first corresponding files are implemented. Packaged recommendation artifacts remain outside Git; document their integration in `backend/backend-design/`.
+Keep folders only when they contain useful source, assets, or documentation. The verified serving package and its compact refit artifact are maintained in `deployment/recommendation/` for reproducible deployment. Training notebooks, raw datasets and experimental artifacts remain private.
 
 Large artifacts, datasets, credentials, and temporary files must not be committed directly to Git.
 

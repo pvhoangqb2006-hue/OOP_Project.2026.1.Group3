@@ -51,16 +51,24 @@ public final class HttpRecommendationProvider implements RecommendationProvider 
   private final URI endpoint;
   // Tổng thời gian chờ một lần gọi, gồm cả đọc nội dung phản hồi.
   private final Duration timeout;
+  private final Duration catalogSyncTimeout;
   // Phiên bản chính của hợp đồng mà backend hỗ trợ.
   private final int supportedMajorVersion;
+  private volatile String acknowledgedCatalog;
 
   /**
    * Tạo client với địa chỉ endpoint, thời gian chờ kết nối, tổng thời gian chờ và phiên bản chính được hỗ trợ.
    */
   public HttpRecommendationProvider(
       URI endpoint, Duration connectTimeout, Duration timeout, int supportedMajorVersion) {
+    this(endpoint, connectTimeout, timeout, timeout.multipliedBy(2), supportedMajorVersion);
+  }
+
+  public HttpRecommendationProvider(URI endpoint, Duration connectTimeout, Duration timeout,
+                                    Duration catalogSyncTimeout, int supportedMajorVersion) {
     this.endpoint = Guard.notNull(endpoint, "Recommendation endpoint");
     this.timeout = Guard.notNull(timeout, "Timeout");
+    this.catalogSyncTimeout = Guard.notNull(catalogSyncTimeout,"Catalog sync timeout");
     this.supportedMajorVersion = supportedMajorVersion;
     this.client =
         HttpClient.newBuilder()
@@ -74,19 +82,43 @@ public final class HttpRecommendationProvider implements RecommendationProvider 
    */
   @Override
   public RecommendationResult recommend(RecommendationContext context) {
+    String catalogKey = context.catalog() == null ? null : context.catalog().cacheKey();
+    boolean reference = catalogKey != null && catalogKey.equals(acknowledgedCatalog);
+    long deadline = System.nanoTime() + (catalogKey != null && !reference ? catalogSyncTimeout : timeout).toNanos();
+    HttpResponse<String> response = send(context, reference, deadline);
+    if (reference && (response.statusCode() == 409 || response.statusCode() == 200 && !acknowledges(response, catalogKey))) {
+      acknowledgedCatalog = null;
+      response = send(context, false, System.nanoTime() + catalogSyncTimeout.toNanos());
+    }
+    if (response.statusCode() != 200) throw new RecommendationException("UNAVAILABLE");
+    RecommendationResult result = parse(response.body());
+    if (catalogKey != null && acknowledges(response, catalogKey)) acknowledgedCatalog = catalogKey;
+    return result;
+  }
+
+  private static boolean acknowledges(HttpResponse<String> response, String key) {
+    try {
+      return Json.parse(response.body()) instanceof Map<?,?> body && key.equals(body.get("catalog_cache_key"));
+    } catch (IllegalArgumentException ignored) { return false; }
+  }
+
+  private HttpResponse<String> send(RecommendationContext context, boolean reference, long deadline) {
+    Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
+    if (remaining.isNegative() || remaining.isZero()) throw new RecommendationException("TIMEOUT");
     HttpRequest request =
         HttpRequest.newBuilder(endpoint)
-            .timeout(timeout)
+            .timeout(remaining)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .header("X-Request-Id", context.requestId())
-            .POST(HttpRequest.BodyPublishers.ofString(Json.write(body(context))))
+            .POST(HttpRequest.BodyPublishers.ofString(Json.write(body(context, reference))))
             .build();
+    if (deadline <= System.nanoTime()) throw new RecommendationException("TIMEOUT");
     CompletableFuture<HttpResponse<String>> call =
         client.sendAsync(request, info -> new LimitedBody(MAX_RESPONSE_BYTES));
     HttpResponse<String> response;
     try {
-      response = call.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+      response = call.get(Math.max(1, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())), TimeUnit.MILLISECONDS);
     } catch (TimeoutException e) {
       call.cancel(true);
       throw new RecommendationException("TIMEOUT", e);
@@ -101,14 +133,13 @@ public final class HttpRecommendationProvider implements RecommendationProvider 
         throw new RecommendationException("INVALID_RESPONSE", cause);
       throw new RecommendationException("UNAVAILABLE", cause);
     }
-    if (response.statusCode() != 200) throw new RecommendationException("UNAVAILABLE");
-    return parse(response.body());
+    return response;
   }
 
   /**
    * Dựng nội dung JSON gửi đi theo hợp đồng snake_case.
    */
-  private static Map<String, Object> body(RecommendationContext context) {
+  private static Map<String, Object> body(RecommendationContext context, boolean reference) {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("request_id", context.requestId());
     body.put("placement", context.placement().name());
@@ -121,6 +152,40 @@ public final class HttpRecommendationProvider implements RecommendationProvider 
     body.put("bought_together", context.boughtTogether());
     body.put("candidates", context.candidates().stream().map(HttpRecommendationProvider::candidate).toList());
     body.put("limit", context.limit());
+    if (context.signals() != null) {
+      var signals = context.signals();
+      body.put("signals", Map.of(
+          "observed_on", signals.observedOn().toString(),
+          "returning_customer", signals.returningCustomer(),
+          "purchases", signals.purchases().stream()
+              .map(day -> Map.of("day", day.day().toString(), "product_ids", day.productIds()))
+              .toList(),
+          "purchase_days_365", signals.purchaseDays365(),
+          "purchase_history", signals.purchaseHistory().stream()
+              .map(item -> Map.of("product_id", item.productId(), "latest_day", item.latestDay().toString(),
+                  "purchase_days", item.purchaseDays()))
+              .toList(),
+          "interactions", signals.interactions().stream()
+              .map(event -> Map.of("product_id", event.productId(), "day", event.day().toString(),
+                  "kind", event.kind()))
+              .toList(),
+          "recent_sales", signals.recentSales(),
+          "recent_activity", signals.recentActivity()));
+    }
+    if (context.catalog() != null) {
+      if (reference) {
+        body.put("catalog_ref", context.catalog().cacheKey());
+        return body;
+      }
+      Map<String, Object> metadata = new LinkedHashMap<>();
+      context.catalog().metadata().forEach((id, item) -> metadata.put(id, Map.of(
+          "name", item.name(), "description", item.description(), "category", item.category(),
+          "product_type_no", item.productTypeNo())));
+      body.put("catalog", Map.of(
+          "eligible_product_ids", context.catalog().eligibleProductIds(),
+          "metadata", metadata));
+      if (context.catalog().cacheKey() != null) body.put("catalog_key", context.catalog().cacheKey());
+    }
     return body;
   }
 

@@ -2,6 +2,7 @@ package group3.infrastructure.security;
 
 import group3.application.port.security.CurrentProfile;
 import jakarta.servlet.http.HttpSession;
+import java.time.Instant;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -21,9 +22,19 @@ public final class SessionProfile implements CurrentProfile {
    */
   @Override
   public String profileId() {
+    HttpSession session = currentSession();
+    return session != null && session.getAttribute(ATTRIBUTE) instanceof String id ? id : null;
+  }
+
+  @Override
+  public Instant sessionStartedAt() {
+    HttpSession session = currentSession();
+    return session == null ? null : Instant.ofEpochMilli(session.getCreationTime());
+  }
+
+  private static HttpSession currentSession() {
     RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
     if (!(attributes instanceof ServletRequestAttributes servlet)) return null;
-    HttpSession session = servlet.getRequest().getSession(false);
-    return session != null && session.getAttribute(ATTRIBUTE) instanceof String id ? id : null;
+    return servlet.getRequest().getSession(false);
   }
 }

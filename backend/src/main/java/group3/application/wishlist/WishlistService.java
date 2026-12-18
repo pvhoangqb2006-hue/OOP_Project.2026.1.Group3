@@ -54,7 +54,7 @@ public final class WishlistService {
    * Trả các sản phẩm yêu thích còn đang bán, mới thêm trước.
    */
   public List<Product> viewWishlist() {
-    return tx.read(
+    return tx.catalogRead(
         () ->
             wishlists
                 .findById(shoppers.current().ownerKey())
@@ -64,6 +64,7 @@ public final class WishlistService {
                             .map(item -> products.findById(item.productId()))
                             .flatMap(Optional::stream)
                             .filter(Product::isOnSale)
+                            .map(tx::snapshot)
                             .toList())
                 .orElse(List.of()));
   }

@@ -20,6 +20,8 @@ import group3.domain.tracking.InteractionEvent;
 import group3.domain.wishlist.Wishlist;
 import group3.infrastructure.persistence.memory.InMemoryUnitOfWork;
 import group3.infrastructure.persistence.postgres.PostgresEventRepository;
+import group3.infrastructure.persistence.postgres.PostgresRecommendationRepository;
+import group3.infrastructure.persistence.postgres.PostgresBehaviorRepository;
 import group3.infrastructure.persistence.postgres.PostgresUnitOfWork;
 import group3.infrastructure.persistence.snapshot.SnapshotRepository;
 import group3.infrastructure.persistence.snapshot.SnapshotUnitOfWork;
@@ -181,15 +183,29 @@ public class PersistenceConfiguration {
    * Đăng ký repository cho nhóm behaviors (hồ sơ hành vi).
    */
   @Bean
+  @Profile("demo & !postgres")
   Repository<BehaviorProfile> behaviors(SnapshotUnitOfWork tx) {
     return new SnapshotRepository<>(tx, "behaviors");
+  }
+
+  @Bean
+  @Profile("postgres")
+  Repository<BehaviorProfile> postgresBehaviors(PostgresUnitOfWork tx) {
+    return new PostgresBehaviorRepository(tx);
   }
 
   /**
    * Đăng ký repository cho nhóm recommendations (bản ghi các lượt gợi ý).
    */
   @Bean
+  @Profile("demo & !postgres")
   Repository<RecommendationRecord> recommendations(SnapshotUnitOfWork tx) {
     return new SnapshotRepository<>(tx, "recommendations");
+  }
+
+  @Bean
+  @Profile("postgres")
+  Repository<RecommendationRecord> postgresRecommendations(PostgresUnitOfWork tx) {
+    return new PostgresRecommendationRepository(tx);
   }
 }

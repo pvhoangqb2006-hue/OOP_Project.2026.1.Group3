@@ -16,6 +16,7 @@ services:
       - ./database/migrations/V004__persist_backend_store.sql:/docker-entrypoint-initdb.d/004.sql:ro
       - ./database/migrations/V005__persist_backend_users.sql:/docker-entrypoint-initdb.d/005.sql:ro
       - ./database/migrations/V006__persist_backend_sessions_and_events.sql:/docker-entrypoint-initdb.d/006.sql:ro
+      - ./database/migrations/V007__realtime_recommendations.sql:/docker-entrypoint-initdb.d/007.sql:ro
       - ./database/seed/local-storefront.sql:/docker-entrypoint-initdb.d/Z001__local_storefront.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "fashion_local", "-d", "fashion_store"]

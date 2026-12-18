@@ -4,6 +4,7 @@ import group3.domain.recommendation.RecommendationPlacement;
 import group3.shared.exception.ValidationException;
 import group3.shared.validation.Guard;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -22,6 +23,8 @@ import java.util.Map;
  * @param boughtTogether Số đơn đã giao có mua chung với sản phẩm gốc, theo ID sản phẩm.
  * @param candidates Các sản phẩm được phép trả về.
  * @param limit Số kết quả tối đa cần trả.
+ * @param signals Tín hiệu mở rộng tùy chọn do backend tổng hợp.
+ * @param catalog Phạm vi sản phẩm đủ điều kiện trước khi Python truy hồi.
  */
 public record RecommendationContext(
     String requestId,
@@ -34,7 +37,9 @@ public record RecommendationContext(
     List<String> preferredBrands,
     Map<String, Integer> boughtTogether,
     List<Candidate> candidates,
-    int limit) {
+    int limit,
+    Signals signals,
+    CatalogScope catalog) {
 
   /**
    * Thông tin tối thiểu của một sản phẩm ứng viên.
@@ -47,6 +52,55 @@ public record RecommendationContext(
    */
   public record Candidate(
       String productId, String categoryId, String brand, BigDecimal price, int soldCount) {}
+
+  public record PurchaseDay(LocalDate day, List<String> productIds) {
+    public PurchaseDay {
+      productIds = List.copyOf(productIds);
+    }
+  }
+
+  public record Interaction(String productId, LocalDate day, String kind) {}
+
+  public record PurchasedProduct(String productId, LocalDate latestDay, int purchaseDays) {}
+
+  public record Signals(
+      LocalDate observedOn,
+      boolean returningCustomer,
+      List<PurchaseDay> purchases,
+      List<Interaction> interactions,
+      Map<String, Integer> recentSales,
+      Map<String, Integer> recentActivity,
+      int purchaseDays365,
+      List<PurchasedProduct> purchaseHistory) {
+    public Signals {
+      purchases = List.copyOf(purchases);
+      interactions = List.copyOf(interactions);
+      recentSales = Map.copyOf(recentSales);
+      recentActivity = Map.copyOf(recentActivity);
+      purchaseHistory = List.copyOf(purchaseHistory);
+    }
+  }
+
+  public record ProductText(String name, String description, String category, String productTypeNo) {}
+
+  public record CatalogScope(List<String> eligibleProductIds, Map<String, ProductText> metadata, String cacheKey) {
+    public CatalogScope {
+      eligibleProductIds = List.copyOf(eligibleProductIds);
+      metadata = Map.copyOf(metadata);
+    }
+    public CatalogScope(List<String> eligibleProductIds, Map<String, ProductText> metadata) {
+      this(eligibleProductIds, metadata, null);
+    }
+  }
+
+  public RecommendationContext(
+      String requestId, RecommendationPlacement placement, String subjectId, Candidate anchor,
+      List<String> cartProductIds, List<String> recentProductIds, List<String> preferredCategoryIds,
+      List<String> preferredBrands, Map<String, Integer> boughtTogether, List<Candidate> candidates,
+      int limit) {
+    this(requestId, placement, subjectId, anchor, cartProductIds, recentProductIds,
+        preferredCategoryIds, preferredBrands, boughtTogether, candidates, limit, null, null);
+  }
 
   /**
    * Kiểm tra các trường bắt buộc, giới hạn 1–50 kết quả và sao chép các tập hợp để ngữ cảnh bất biến.
