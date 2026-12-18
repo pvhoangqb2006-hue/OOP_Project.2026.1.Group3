@@ -53,7 +53,7 @@ Preview tự chuẩn bị tài khoản, giỏ hàng hoặc đơn mẫu khi màn 
 
 Để dùng dữ liệu mẫu lưu qua các lần chạy, mở Docker rồi chạy `java frontend/src/main/java/group3/web/demo.java --postgres`. Launcher dùng PostgreSQL cục bộ ở cổng 55432 và lưu mật khẩu vào file Git-ignored `.env.fashion-local`. Giữ file đó cùng volume PostgreSQL để dùng lại dữ liệu.
 
-Để dùng PostgreSQL có sẵn, đặt `DB_URL`, `DB_USER` và `DB_PASSWORD` theo [hướng dẫn backend](../backend/README.md#postgresql-profile), rồi chạy `python main.py` từ gốc repo. Hợp đồng REST có tại `/openapi.yaml`.
+Để dùng PostgreSQL trên máy khác, áp dụng các migration còn thiếu đến V006 trên máy chủ. Đặt `DB_URL`, `DB_USER` và `DB_PASSWORD` theo [hướng dẫn backend](../backend/README.md#postgresql-profile), rồi chạy `python main.py` từ gốc repo. Cửa hàng và API dùng cùng máy chủ PostgreSQL cho tài khoản, phiên và tương tác. Hợp đồng REST có tại `/openapi.yaml`.
 
 Cả `java frontend/src/main/java/group3/web/demo.java --postgres --lan` và `python main.py --lan` đều hỗ trợ chia sẻ cửa hàng qua mạng. Với launcher Python, chỉ cổng gateway được chia sẻ; tiến trình Java bên trong vẫn lắng nghe trên loopback.
 

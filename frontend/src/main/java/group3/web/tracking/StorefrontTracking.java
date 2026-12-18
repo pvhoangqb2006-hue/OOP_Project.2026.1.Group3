@@ -7,6 +7,8 @@ import group3.presentation.contract.catalog.ArticleSummaryResponse;
 import group3.presentation.contract.recommendation.RecommendationResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import java.io.Serial;
+import java.io.Serializable;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -25,7 +27,10 @@ public final class StorefrontTracking {
     this.events = events;
   }
 
-  private record Visit(String articleId, String recommendationId, long start) {}
+  private record Visit(String articleId, String recommendationId, long start) implements Serializable {
+    @Serial
+    private static final long serialVersionUID = 1L;
+  }
 
   public void finishDetail(HttpSession session, HttpServletRequest request) {
     var visit = (Visit) session.getAttribute(VISIT_ATTRIBUTE);

@@ -1,6 +1,9 @@
 package group3.configuration.persistence;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import group3.application.port.persistence.Repository;
+import group3.application.port.security.AccountCredentials;
 import group3.domain.account.User;
 import group3.domain.approval.ChangeRequest;
 import group3.domain.cart.PriceQuote;
@@ -16,9 +19,11 @@ import group3.domain.tracking.BehaviorProfile;
 import group3.domain.tracking.InteractionEvent;
 import group3.domain.wishlist.Wishlist;
 import group3.infrastructure.persistence.memory.InMemoryUnitOfWork;
+import group3.infrastructure.persistence.postgres.PostgresEventRepository;
 import group3.infrastructure.persistence.postgres.PostgresUnitOfWork;
 import group3.infrastructure.persistence.snapshot.SnapshotRepository;
 import group3.infrastructure.persistence.snapshot.SnapshotUnitOfWork;
+import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,11 +46,32 @@ public class PersistenceConfiguration {
 
   @Bean
   @Profile("postgres")
-  SnapshotUnitOfWork postgresUnitOfWork(
+  HikariDataSource postgresDataSource(
       @Value("${DB_URL}") String url,
       @Value("${DB_USER}") String username,
       @Value("${DB_PASSWORD:}") String password) {
-    return new PostgresUnitOfWork(url, username, password);
+    var config = new HikariConfig();
+    config.setJdbcUrl(url);
+    config.setUsername(username);
+    config.setPassword(password);
+    config.setMinimumIdle(1);
+    return new HikariDataSource(config);
+  }
+
+  @Bean
+  @Profile("postgres")
+  PostgresUnitOfWork postgresUnitOfWork(DataSource dataSource) {
+    return new PostgresUnitOfWork(dataSource);
+  }
+
+  @Bean
+  @Profile("demo & !postgres")
+  AccountCredentials demoCredentials(Repository<User> users, SnapshotUnitOfWork tx) {
+    return email -> tx.read(() -> users.findAll().stream()
+        .filter(user -> user.getEmail().equals(email))
+        .map(user -> new AccountCredentials.Entry(
+            user.getId(), user.getPasswordHash(), user.getRole(), user.isActive()))
+        .findFirst());
   }
 
   /**
@@ -140,8 +166,15 @@ public class PersistenceConfiguration {
    * Đăng ký repository cho nhóm events (sự kiện hành vi).
    */
   @Bean
-  Repository<InteractionEvent> events(SnapshotUnitOfWork tx) {
+  @Profile("demo & !postgres")
+  Repository<InteractionEvent> demoEvents(SnapshotUnitOfWork tx) {
     return new SnapshotRepository<>(tx, "events");
+  }
+
+  @Bean
+  @Profile("postgres")
+  Repository<InteractionEvent> postgresEvents(PostgresUnitOfWork tx) {
+    return new PostgresEventRepository(tx);
   }
 
   /**

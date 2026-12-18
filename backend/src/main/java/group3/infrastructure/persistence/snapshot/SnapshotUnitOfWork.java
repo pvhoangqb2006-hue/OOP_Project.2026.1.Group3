@@ -11,8 +11,10 @@ import java.io.ObjectOutputStream;
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -40,7 +42,7 @@ public abstract class SnapshotUnitOfWork implements UnitOfWork {
    * @param state Bản chụp dữ liệu của giao dịch.
    * @param writable Có cho phép cập nhật dữ liệu hay không.
    */
-  private record Scope(State state, boolean writable) {}
+  private record Scope(State state, boolean writable, Transaction transaction) {}
 
   private final ThreadLocal<Scope> scope = new ThreadLocal<>();
 
@@ -49,6 +51,8 @@ public abstract class SnapshotUnitOfWork implements UnitOfWork {
   protected interface Transaction {
     byte[] load();
     void store(byte[] payload);
+
+    default void storeUsers(Collection<BaseEntity> users) {}
   }
 
   /**
@@ -84,7 +88,7 @@ public abstract class SnapshotUnitOfWork implements UnitOfWork {
       State working = payload == null ? new State() : decode(payload);
       byte[] products = writable ? bytes(working.tables.get("products")) : null;
       byte[] categories = writable ? bytes(working.tables.get("categories")) : null;
-      scope.set(new Scope(working, writable));
+      scope.set(new Scope(working, writable, transaction));
       try {
         T result = action.get();
         if (writable) {
@@ -94,6 +98,8 @@ public abstract class SnapshotUnitOfWork implements UnitOfWork {
           }
           byte[] updated = bytes(working);
           if (!Arrays.equals(payload, updated)) transaction.store(updated);
+          var users = working.tables.get("users");
+          transaction.storeUsers(users == null ? List.of() : users.values());
         }
         return result;
       } finally {
@@ -129,15 +135,22 @@ public abstract class SnapshotUnitOfWork implements UnitOfWork {
   /**
    * Lấy/tạo bảng trong bản chụp hiện tại và kiểm tra quyền ghi nếu cần.
    */
-  Map<String, BaseEntity> table(String name, boolean write) {
+  protected final Map<String, BaseEntity> table(String name, boolean write) {
+    var tables = requireScope(write).state().tables;
+    if (write) return tables.computeIfAbsent(name, ignored -> new LinkedHashMap<>());
+    var table = tables.get(name);
+    return table == null ? Map.of() : table;
+  }
+
+  protected final Transaction transaction(boolean write) {
+    return requireScope(write).transaction();
+  }
+
+  private Scope requireScope(boolean write) {
     Scope current = scope.get();
     if (current == null || write && !current.writable())
       throw new IllegalStateException("Repository requires a unit of work");
-    if (!write) {
-      var table = current.state().tables.get(name);
-      return table == null ? Map.of() : table;
-    }
-    return current.state().tables.computeIfAbsent(name, ignored -> new LinkedHashMap<>());
+    return current;
   }
 
   /**

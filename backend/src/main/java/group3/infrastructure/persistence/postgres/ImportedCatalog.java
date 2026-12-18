@@ -7,13 +7,13 @@ import group3.domain.catalog.Product;
 import group3.shared.money.Money;
 import java.math.BigDecimal;
 import java.net.URI;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -55,23 +55,18 @@ public final class ImportedCatalog implements ApplicationRunner {
   private final UnitOfWork tx;
   private final Repository<Product> products;
   private final Repository<Category> categories;
-  private final String url;
-  private final String user;
-  private final String password;
+  private final DataSource dataSource;
   private final int limit;
   private final URI imageBase;
 
   public ImportedCatalog(UnitOfWork tx, Repository<Product> products, Repository<Category> categories,
-      @Value("${DB_URL}") String url, @Value("${DB_USER}") String user,
-      @Value("${DB_PASSWORD:}") String password,
+      DataSource dataSource,
       @Value("${fashion.catalog.import-limit}") int limit,
       @Value("${fashion.catalog.image-base-url:}") String imageBase) {
     this.tx = tx;
     this.products = products;
     this.categories = categories;
-    this.url = url;
-    this.user = user;
-    this.password = password;
+    this.dataSource = dataSource;
     if (limit < 1) throw new IllegalArgumentException("Catalog import limit must be positive");
     this.limit = limit;
     String base = imageBase.strip();
@@ -139,7 +134,7 @@ public final class ImportedCatalog implements ApplicationRunner {
 
   private List<Article> readSource() throws SQLException {
     var articles = new LinkedHashMap<String, Article>();
-    try (var connection = DriverManager.getConnection(url, user, password);
+    try (var connection = dataSource.getConnection();
         var query = connection.prepareStatement(QUERY)) {
       query.setInt(1, limit);
       try (var rows = query.executeQuery()) {

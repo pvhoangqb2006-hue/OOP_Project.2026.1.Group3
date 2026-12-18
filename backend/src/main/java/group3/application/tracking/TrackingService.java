@@ -90,6 +90,7 @@ public final class TrackingService {
   private final ShopperContext shoppers;
   // Nguồn thời gian được truyền vào để kiểm soát hạn và hỗ trợ kiểm thử.
   private final Clock clock;
+  private final boolean retainHistory;
 
   /**
    * Nhận và lưu các thành phần phụ thuộc qua constructor để sử dụng trong các phương thức của lớp.
@@ -102,6 +103,18 @@ public final class TrackingService {
       UnitOfWork tx,
       ShopperContext shoppers,
       Clock clock) {
+    this(events, behaviors, products, recommendations, tx, shoppers, clock, false);
+  }
+
+  public TrackingService(
+      Repository<InteractionEvent> events,
+      Repository<BehaviorProfile> behaviors,
+      Repository<Product> products,
+      Repository<RecommendationRecord> recommendations,
+      UnitOfWork tx,
+      ShopperContext shoppers,
+      Clock clock,
+      boolean retainHistory) {
     this.events = events;
     this.behaviors = behaviors;
     this.products = products;
@@ -109,6 +122,7 @@ public final class TrackingService {
     this.tx = tx;
     this.shoppers = shoppers;
     this.clock = clock;
+    this.retainHistory = retainHistory;
   }
 
   /**
@@ -251,6 +265,7 @@ public final class TrackingService {
    * Loại các sự kiện cũ nhất khi kho RAM vượt ngưỡng để giao dịch không chậm dần theo thời gian.
    */
   private void prune() {
+    if (retainHistory) return;
     List<InteractionEvent> all = events.findAll();
     if (all.size() <= MAX_STORED_EVENTS) return;
     all.stream()

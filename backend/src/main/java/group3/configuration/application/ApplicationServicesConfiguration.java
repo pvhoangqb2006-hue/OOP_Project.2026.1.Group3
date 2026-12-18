@@ -47,6 +47,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
 
 /**
  * Cấu hình các bean dịch vụ ứng dụng cho profile demo; Spring truyền repository, giao dịch và adapter vào
@@ -110,8 +111,10 @@ public class ApplicationServicesConfiguration {
       Repository<RecommendationRecord> recommendations,
       UnitOfWork tx,
       ShopperContext shoppers,
-      Clock clock) {
-    return new TrackingService(events, behaviors, products, recommendations, tx, shoppers, clock);
+      Clock clock,
+      Environment environment) {
+    return new TrackingService(events, behaviors, products, recommendations, tx, shoppers, clock,
+        environment.matchesProfiles("postgres"));
   }
 
   /**

@@ -162,23 +162,52 @@ CI/CD triển khai, health/metrics, rate limiting, cache, kiểm thử tải và
 
 ## PostgreSQL profile
 
-Apply [database migration V004](../database/migrations/V004__persist_backend_store.sql)
-to the target PostgreSQL database. Apply V001–V003 and follow the
-[database setup guide](../database/README.md) if you also want the H&M catalog.
-V004 can run on a fresh database by itself when the catalog import is disabled.
+Apply [migrations V004–V006](../database/README.md#backend-api-persistence)
+to the target PostgreSQL database. Apply V001–V003 first if you want to import
+the H&M catalog. V004–V006 also support a database without the catalog.
+
+For a database hosted by another team member, use its reachable LAN or VPN
+hostname in `DB_URL`. On the database host, set `listen_addresses` to the LAN
+or VPN interface and allow the backend host, application database, and role in
+`pg_hba.conf` and the firewall. Use `sslmode=verify-full` when TLS is configured,
+with a hostname that matches the certificate and a trusted CA on the backend
+host. Provide the password through the environment.
+[PostgreSQL connection access](https://www.postgresql.org/docs/18/auth-pg-hba-conf.html)
+[JDBC TLS configuration](https://jdbc.postgresql.org/documentation/ssl/)
+
+From PowerShell 7 on the web host, run the storefront and its REST API:
+
+```powershell
+$env:DB_URL = 'jdbc:postgresql://db-host.example:5432/fashion_store'
+$env:DB_USER = 'fashion_backend'
+$env:DB_PASSWORD = Read-Host 'PostgreSQL password' -MaskInput
+python main.py
+```
 
 From the repository root, build and run the backend with Java 25:
 
 ```bash
 bash backend/mvnw -f backend/pom.xml package
 export SPRING_PROFILES_ACTIVE=postgres
-export DB_URL=jdbc:postgresql://localhost:5432/fashion_store
+export DB_URL=jdbc:postgresql://db-host.example:5432/fashion_store
 export DB_USER=fashion_backend
 # Supply DB_PASSWORD through your environment or secret manager.
-java -jar backend/target/fashion-store-backend-exec.jar
+java -Duser.timezone=UTC -jar backend/target/fashion-store-backend-exec.jar
 ```
 
-Grant the runtime role `SELECT` and `UPDATE` on `public.backend_store_state`.
+As the database owner, grant the runtime role access after running migrations:
+
+```sql
+GRANT CONNECT ON DATABASE fashion_store TO fashion_backend;
+GRANT USAGE ON SCHEMA public TO fashion_backend;
+GRANT SELECT, UPDATE ON public.backend_store_state TO fashion_backend;
+GRANT SELECT, INSERT, UPDATE ON public.users TO fashion_backend;
+GRANT USAGE ON SEQUENCE public.users_id_seq TO fashion_backend;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.backend_http_session,
+    public.backend_http_session_attributes TO fashion_backend;
+GRANT SELECT, INSERT ON public.backend_interaction_events TO fashion_backend;
+```
+
 For the optional catalog import, also grant `SELECT` on `products`,
 `product_types`, `colours`, `sizes`, `product_variants`, and `product_images`
 in the `public` schema.
@@ -206,13 +235,31 @@ The OpenAPI contract at `/openapi.yaml` documents routes such as
 `GET /api/v1/users/me`. Those routes use PostgreSQL under this profile.
 The default `demo` profile still uses memory.
 
-V004 stores one serialized domain graph so referenced entities and implicit
-stock and order mutations commit together. PostgreSQL locks the state row
-during writes and rolls back the write if the service fails. The backend
-loads the graph as a unit on each transaction, so this profile is intended
-for development and small catalogs. Restrict database writes to trusted roles
-and plan data migration before deploying incompatible domain-class changes.
-Account credentials and commerce records survive restarts. Servlet sessions
-are process-local and payment and shipping use the existing simulated gateways.
+V005 stores one row per backend account in `public.users`. The application
+reads the email, password hash, role, and status from that table at sign-in.
+The existing numeric primary key remains in place. `backend_user_id` links
+each row to the stable UUID used by orders and other application records.
+The backend backfills existing PostgreSQL accounts from V004 at startup.
+If an unrelated SQL account already uses a backfill email, resolve the
+collision before retrying the upgrade so both identities are preserved.
+
+V006 stores HTTP sessions and their attributes in PostgreSQL. Clients can
+reuse a valid `FASHION_SESSION` cookie after backend restarts on the same
+web origin. The idle timeout is 30 minutes and the absolute lifetime is 24
+hours. The first deployment of V006 requires users with old in-memory browser
+sessions to sign in again.
+
+The backend writes client and server events to `public.backend_interaction_events`.
+The event API reads that table to recognize retries, and recommendations
+read the user's persisted behavior profile. The backend moves existing
+events out of the V004 snapshot on startup. PostgreSQL retains event
+history beyond the demo store's in-memory limit.
+
+V004 keeps the serialized domain graph for carts, orders, behavior profiles,
+and other records that reference accounts. Account and interaction changes
+commit with the graph under the state row lock. Update account data through
+the application so both stores stay in sync. The graph is loaded as a unit,
+so this profile is intended for development and small catalogs. Payment and
+shipping use the existing simulated gateways.
 The relational H&M tables supply the initial catalog. Subsequent store changes
 are saved in the backend state.

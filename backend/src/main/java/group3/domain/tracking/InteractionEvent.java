@@ -46,6 +46,22 @@ public final class InteractionEvent extends BaseEntity {
       Instant occurredAt,
       Instant receivedAt,
       boolean fromBackend) {
+    this(eventId, ownerKey, type, productId, recommendationRequestId, dwellMillis, occurredAt,
+        receivedAt, fromBackend, null);
+  }
+
+  /** Restore the original fingerprint because SQL timestamps have microsecond precision. */
+  public InteractionEvent(
+      String eventId,
+      String ownerKey,
+      EventType type,
+      String productId,
+      String recommendationRequestId,
+      Long dwellMillis,
+      Instant occurredAt,
+      Instant receivedAt,
+      boolean fromBackend,
+      String storedFingerprint) {
     super(eventId);
     this.ownerKey = Guard.notBlank(ownerKey, "Owner");
     this.type = Guard.notNull(type, "Event type");
@@ -55,8 +71,8 @@ public final class InteractionEvent extends BaseEntity {
     this.occurredAt = Guard.notNull(occurredAt, "Occurred at");
     this.receivedAt = Guard.notNull(receivedAt, "Received at");
     this.fromBackend = fromBackend;
-    this.fingerprint =
-        fingerprintOf(ownerKey, type, productId, recommendationRequestId, dwellMillis, occurredAt);
+    this.fingerprint = storedFingerprint != null ? storedFingerprint
+        : fingerprintOf(ownerKey, type, productId, recommendationRequestId, dwellMillis, occurredAt);
   }
 
   /**

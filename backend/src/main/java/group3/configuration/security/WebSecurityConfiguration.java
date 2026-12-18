@@ -1,8 +1,6 @@
 package group3.configuration.security;
 
-import group3.application.port.persistence.Repository;
-import group3.application.port.persistence.UnitOfWork;
-import group3.domain.account.User;
+import group3.application.port.security.AccountCredentials;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -63,21 +61,16 @@ public class WebSecurityConfiguration {
    * không hoạt động.
    */
   @Bean
-  UserDetailsService userDetailsService(Repository<User> users, UnitOfWork tx) {
-    return email ->
-        tx.read(
-            () -> {
-              User user =
-                  users.findAll().stream()
-                      .filter(u -> u.getEmail().equals(email.trim().toLowerCase(Locale.ROOT)))
-                      .findFirst()
-                      .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
-              return org.springframework.security.core.userdetails.User.withUsername(user.getId())
-                  .password(user.getPasswordHash())
-                  .roles(user.getRole().name())
-                  .disabled(!user.isActive())
-                  .build();
-            });
+  UserDetailsService userDetailsService(AccountCredentials credentials) {
+    return email -> {
+      var entry = credentials.findByEmail(email.trim().toLowerCase(Locale.ROOT))
+          .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
+      return org.springframework.security.core.userdetails.User.withUsername(entry.userId())
+          .password(entry.passwordHash())
+          .roles(entry.role().name())
+          .disabled(!entry.active())
+          .build();
+    };
   }
 
   /**

@@ -145,6 +145,12 @@ public final class demo {
         int dbPort = Integer.parseInt(env.getOrDefault("FASHION_DB_PORT", "55432"));
         env.put("FASHION_LOCAL_DB_PASSWORD", password);
         run(process("docker", "compose", "up", "-d", "--wait", "database"));
+        for (String migration : List.of("V005__persist_backend_users.sql",
+                "V006__persist_backend_sessions_and_events.sql")) {
+            run(process("docker", "compose", "exec", "-T", "database", "psql", "-Xq",
+                    "-v", "ON_ERROR_STOP=1", "-U", "fashion_local", "-d", "fashion_store")
+                    .redirectInput(root.resolve("database/migrations").resolve(migration).toFile()));
+        }
         run(process("docker", "compose", "exec", "-T", "database", "psql", "-X", "-v", "ON_ERROR_STOP=1",
                 "-U", "fashion_local", "-d", "fashion_store")
                 .redirectInput(root.resolve("database/seed/local-storefront.sql").toFile()));

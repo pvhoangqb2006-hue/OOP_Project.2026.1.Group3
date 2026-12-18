@@ -13,6 +13,9 @@ credentials. See that module's README for build and integration instructions.
   keys and indexes. Both migrations are required for the final schema.
 - `migrations/V003__retain_history_for_removed_products.sql`: retains original
   article IDs in purchase history when catalog items are explicitly removed.
+- `migrations/V004__persist_backend_store.sql`: transactional backend snapshot.
+- `migrations/V005__persist_backend_users.sql`: relational backend account rows.
+- `migrations/V006__persist_backend_sessions_and_events.sql`: durable HTTP sessions and interactions.
 - `import-from-staging.sql`: atomic, checksum-tracked import of products, dataset
   customers, and historical purchases from the existing raw staging tables.
 - `import-images.py`: imports relative image paths, not image bytes.
@@ -107,16 +110,24 @@ must never be committed here.
 
 ## Backend API persistence
 
-`migrations/V004__persist_backend_store.sql` adds the state used by the
-`backend/` HTTP application under its `postgres` profile. Apply it once
-with the schema owner:
+Apply any missing migrations in order as the schema owner for the backend's
+`postgres` profile. Stop earlier backend versions before starting the upgraded
+backend against the shared database. Use a `postgresql://` connection string
+for the schema owner in `DATABASE_URL`.
 
 ```bash
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
   -f database/migrations/V004__persist_backend_store.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+  -f database/migrations/V005__persist_backend_users.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+  -f database/migrations/V006__persist_backend_sessions_and_events.sql
 ```
 
-V004 can run independently when the optional H&M catalog import is disabled.
-An existing V001–V003 installation can apply V004 in place. See the
+V004–V006 can run independently of the catalog migrations. On startup, the
+backend backfills any existing account rows and moves interaction history
+from the snapshot to `public.backend_interaction_events` in a transaction.
+Spring Session stores active sessions in `public.backend_http_session` and
+`public.backend_http_session_attributes`. See the
 [backend PostgreSQL instructions](../backend/README.md#postgresql-profile)
-for the runtime role grants and catalog import settings.
+for runtime grants and remote connection settings.
