@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Map;
+import java.util.Set;
 import java.util.HashMap;
 
 public final class PostgresEventRepository implements Repository<InteractionEvent>, RecommendationSignalReader {
@@ -114,33 +115,39 @@ public final class PostgresEventRepository implements Repository<InteractionEven
     return counts("""
         SELECT product_id,count(*) FROM (SELECT DISTINCT customer_id,product_id,
             (placed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-          FROM public.backend_recommendation_purchases WHERE placed_at BETWEEN ? AND ?) purchases GROUP BY product_id
+          FROM public.backend_recommendation_purchases WHERE settled AND placed_at BETWEEN ? AND ?) purchases GROUP BY product_id
         """, from, now);
   }
 
-  @Override public Activity recentActivity(String owner, Instant from, Instant now) {
+  @Override public Activity recentActivity(Set<String> owners, Instant from, Instant now) {
     Map<String,Integer> totals = counts("""
         SELECT product_id,SUM(CASE event_type WHEN 'VIEW' THEN 1 WHEN 'CLICK' THEN 2 WHEN 'FAVORITE' THEN 3 ELSE 4 END)
         FROM (SELECT DISTINCT owner_key,product_id,event_type,(occurred_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
           FROM public.backend_interaction_events WHERE occurred_at BETWEEN ? AND ?
           AND event_type IN ('VIEW','CLICK','FAVORITE','ADD_TO_CART')) events GROUP BY product_id
         """,from,now);
-    if (owner == null) return new Activity(List.of(),totals);
+    if (owners.isEmpty()) return new Activity(List.of(),totals);
     String sql = """
         SELECT product_id,event_type,(occurred_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day
-        FROM public.backend_interaction_events WHERE owner_key=? AND occurred_at BETWEEN ? AND ?
+        FROM public.backend_interaction_events WHERE owner_key = ANY (?) AND occurred_at BETWEEN ? AND ?
         AND event_type IN ('VIEW','CLICK','FAVORITE','ADD_TO_CART')
         GROUP BY product_id,event_type,day ORDER BY max(occurred_at) DESC,product_id,
           CASE event_type WHEN 'CLICK' THEN 1 WHEN 'VIEW' THEN 2 WHEN 'FAVORITE' THEN 3 ELSE 4 END LIMIT 80
         """;
-    try (var statement = tx.connection(false).prepareStatement(sql)) {
-      statement.setString(1,owner);
-      statement.setObject(2,now.minus(Duration.ofDays(30)).atOffset(ZoneOffset.UTC));
-      statement.setObject(3,now.atOffset(ZoneOffset.UTC));
-      try (var rows = statement.executeQuery()) {
-        var history = new ArrayList<Interaction>();
-        while (rows.next()) history.add(new Interaction(rows.getString(1),rows.getObject(3,LocalDate.class),rows.getString(2)));
-        return new Activity(history,totals);
+    var connection = tx.connection(false);
+    try (var statement = connection.prepareStatement(sql)) {
+      var ownerKeys = connection.createArrayOf("text", owners.toArray(String[]::new));
+      try {
+        statement.setArray(1, ownerKeys);
+        statement.setObject(2, now.minus(Duration.ofDays(30)).atOffset(ZoneOffset.UTC));
+        statement.setObject(3, now.atOffset(ZoneOffset.UTC));
+        try (var rows = statement.executeQuery()) {
+          var history = new ArrayList<Interaction>();
+          while (rows.next()) history.add(new Interaction(rows.getString(1), rows.getObject(3, LocalDate.class), rows.getString(2)));
+          return new Activity(history, totals);
+        }
+      } finally {
+        ownerKeys.free();
       }
     } catch (SQLException e) { throw failure(e); }
   }
@@ -149,7 +156,8 @@ public final class PostgresEventRepository implements Repository<InteractionEven
     return counts("""
         SELECT other.product_id,count(*) FROM public.backend_recommendation_purchases anchor
         JOIN public.backend_recommendation_purchases other USING(order_id)
-        WHERE anchor.product_id=? AND other.product_id<>anchor.product_id GROUP BY other.product_id
+        WHERE anchor.settled AND other.settled AND anchor.product_id=?
+          AND other.product_id<>anchor.product_id GROUP BY other.product_id
         """,anchorId);
   }
 

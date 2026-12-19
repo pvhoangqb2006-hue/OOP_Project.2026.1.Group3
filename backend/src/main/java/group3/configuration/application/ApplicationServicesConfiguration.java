@@ -11,6 +11,7 @@ import group3.application.inventory.InventoryService;
 import group3.application.order.OrderService;
 import group3.application.order.PaymentReconciliationService;
 import group3.application.port.payment.PaymentGateway;
+import group3.application.port.persistence.CatalogMetadata;
 import group3.application.port.persistence.Repository;
 import group3.application.port.persistence.UnitOfWork;
 import group3.application.port.recommendation.RecommendationProvider;
@@ -155,8 +156,10 @@ public class ApplicationServicesConfiguration {
       Repository<Category> categories,
       Repository<Order> orders,
       UnitOfWork tx,
-      AccessPolicy access) {
-    return new CatalogService(products, categories, orders, tx, access);
+      AccessPolicy access,
+      java.util.Optional<CatalogMetadata> metadata) {
+    return new CatalogService(products, categories, orders, tx, access,
+        metadata.orElse(ids -> java.util.Map.of()));
   }
 
   /**
@@ -210,13 +213,14 @@ public class ApplicationServicesConfiguration {
       Repository<BehaviorProfile> behaviors,
       Repository<RecommendationRecord> records,
       Repository<InteractionEvent> events,
+      Repository<VisitorProfile> profiles,
       UnitOfWork tx,
       ShopperContext shoppers,
       CurrentProfile sessions,
       RecommendationProvider provider,
       Clock clock) {
     RecommendationSignals signals = provider instanceof HttpRecommendationProvider || events instanceof group3.application.port.recommendation.RecommendationSignalReader
-        ? new RecommendationSignals(events, orders, sessions) : null;
+        ? new RecommendationSignals(events, orders, profiles, sessions) : null;
     return new RecommendationService(
         products, orders, behaviors, records, tx, shoppers, provider, clock, signals);
   }

@@ -82,7 +82,7 @@ public final class DemoDataInitializer implements ApplicationRunner {
           Manager manager = new Manager(email, encoded, "Demo manager", "0901000001", "Manager");
 
           users.insert(manager);
-          if (postgres) return;
+          if (postgres || environment.containsProperty("fashion.demo.dataset")) return;
 
           Category category = new Category("Demo shirts");
 

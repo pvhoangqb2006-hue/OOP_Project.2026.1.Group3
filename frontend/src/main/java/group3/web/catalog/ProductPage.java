@@ -1,10 +1,8 @@
 package group3.web.catalog;
 
 import group3.presentation.contract.catalog.ArticleDetailResponse;
-import group3.presentation.contract.catalog.ArticleSummaryResponse;
 import group3.presentation.contract.catalog.SkuResponse;
 import group3.presentation.contract.recommendation.RecommendationResponse;
-import group3.web.catalog.recommendation.RecommendationRail;
 import group3.web.view.PageView;
 import group3.web.view.StorePage;
 import java.util.LinkedHashSet;
@@ -14,20 +12,15 @@ public record ProductPage(
     ArticleDetailResponse item,
     SkuResponse selected,
     Gallery gallery,
+    List<ColorChoice> colors,
     String recommendationId,
     AddToCartView addToCart,
-    RecommendationResponse related,
-    List<ArticleSummaryResponse> similar,
-    String departmentName,
-    String departmentHref,
-    List<RecommendationRail> recommendationRails)
+    RecommendationResponse related)
     implements StorePage {
   private static final PageView VIEW = new PageView("pages/product", "product");
 
   public ProductPage {
-    similar = similar == null ? List.of() : List.copyOf(similar);
-    recommendationRails =
-        recommendationRails == null ? List.of() : List.copyOf(recommendationRails);
+    colors = List.copyOf(colors);
   }
 
   @Override
@@ -45,6 +38,12 @@ public record ProductPage(
       return images.isEmpty() ? null : images.get(photo);
     }
   }
+
+  public boolean separateColorSelection() {
+    return !colors.isEmpty() && item.skus().stream().map(SkuResponse::color).distinct().count() == 1;
+  }
+
+  public record ColorChoice(String articleId, String label, String imageUrl, boolean selected) {}
 
   public record AddToCartView(String sku, int existing, int remaining, long revision, String key) {}
 }

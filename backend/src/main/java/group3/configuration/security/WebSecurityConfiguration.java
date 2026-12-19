@@ -130,7 +130,7 @@ public class WebSecurityConfiguration {
                 a.requestMatchers(
                         "/",
                         "/index.html",
-                        "/store.css",
+                        "/store.css", "/price-filter.js", "/demo-images/*.jpg",
                         "/shop", "/product", "/favorites", "/favorite", "/cart",
                         "/cart/item", "/login", "/register",
                         "/error",

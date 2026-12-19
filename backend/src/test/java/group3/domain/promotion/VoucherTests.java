@@ -2,8 +2,6 @@ package group3.domain.promotion;
 
 import group3.support.fixture.BackendFixture;
 import group3.domain.order.PaymentMethod;
-import group3.domain.promotion.FixedVoucher;
-import group3.domain.promotion.PercentVoucher;
 import group3.shared.exception.BusinessRuleException;
 import group3.shared.money.Money;
 import java.time.LocalDate;

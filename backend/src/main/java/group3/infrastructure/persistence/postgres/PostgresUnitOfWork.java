@@ -10,7 +10,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Collection;
 import java.util.Optional;
-import java.util.Set;
+import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -69,10 +69,10 @@ public final class PostgresUnitOfWork extends SnapshotUnitOfWork implements Acco
       statement.executeQuery("SELECT 1 FROM public.backend_interaction_events WHERE false").close();
       statement.executeQuery("SELECT state_revision FROM public.backend_store_state WHERE false").close();
       statement.executeQuery("SELECT 1 FROM public.backend_recommendation_records WHERE false").close();
-      statement.executeQuery("SELECT 1 FROM public.backend_recommendation_purchases WHERE false").close();
+      statement.executeQuery("SELECT settled FROM public.backend_recommendation_purchases WHERE false").close();
       statement.executeQuery("SELECT 1 FROM public.backend_behavior_profiles WHERE false").close();
     } catch (SQLException failure) {
-      throw new IllegalStateException("Cannot access PostgreSQL backend tables. Check migrations V006 and V007.", failure);
+      throw new IllegalStateException("Cannot access PostgreSQL backend tables. Check migrations V006, V007 and V008.", failure);
     }
   }
 
@@ -166,7 +166,7 @@ public final class PostgresUnitOfWork extends SnapshotUnitOfWork implements Acco
     private final Connection connection;
     private final boolean writable;
     private CachedState updated;
-    private Set<String> previousPurchases;
+    private Map<String, Boolean> previousPurchases;
     StoreTransaction(Connection connection, boolean writable) { this.connection = connection; this.writable = writable; }
     Connection connection() { return connection; }
     @Override
@@ -206,7 +206,7 @@ public final class PostgresUnitOfWork extends SnapshotUnitOfWork implements Acco
       PostgresRecommendationPurchases.synchronize(connection, orders, initializing ? null : previousPurchases);
     }
     @Override public void captureRecommendationPurchases(Collection<BaseEntity> orders) {
-      previousPurchases = PostgresRecommendationPurchases.deliveredIds(orders);
+      previousPurchases = PostgresRecommendationPurchases.purchaseStates(orders);
     }
     @Override public void prepareRecommendationSnapshot(State working) {
       CachedState previous = cached;

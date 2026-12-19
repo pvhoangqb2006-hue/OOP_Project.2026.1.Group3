@@ -14,7 +14,6 @@ import group3.application.profile.ShopperContext;
 import group3.domain.catalog.Product;
 import group3.domain.order.Order;
 import group3.domain.order.OrderItem;
-import group3.domain.order.OrderStatus;
 import group3.domain.recommendation.RecommendationPlacement;
 import group3.domain.recommendation.RecommendationRecord;
 import group3.domain.tracking.BehaviorProfile;
@@ -162,6 +161,24 @@ public final class RecommendationService {
    */
   public Recommendations recommend(
       RecommendationPlacement placement, String anchorProductId, int limit) {
+    return recommend(placement, anchorProductId, limit, null, null);
+  }
+
+  /** Homepage ranking uses one catalog representative per product code. */
+  public Recommendations recommendForHome(
+      RecommendationPlacement placement, int limit, Set<String> representativeIds) {
+    if (placement != RecommendationPlacement.HOME && placement != RecommendationPlacement.PERSONALIZED)
+      throw new ValidationException("INVALID_PLACEMENT");
+    return recommend(placement, null, limit, Set.copyOf(representativeIds), null);
+  }
+
+  /** Rank one purchasable article per product family and exclude every color of the viewed product. */
+  public Recommendations recommendForProduct(String anchorProductId, int limit, Map<String, String> productKeys) {
+    return recommend(RecommendationPlacement.RELATED, anchorProductId, limit, null, Map.copyOf(productKeys));
+  }
+
+  private Recommendations recommend(RecommendationPlacement placement, String anchorProductId,
+      int limit, Set<String> representativeIds, Map<String, String> productKeys) {
     Guard.notNull(placement, "Placement");
     if (limit < 1 || limit > 50) throw new ValidationException("INVALID_LIMIT");
     if (placement == RecommendationPlacement.RELATED) Guard.notBlank(anchorProductId, "Product");
@@ -172,7 +189,7 @@ public final class RecommendationService {
                 prepare(
                     placement,
                     placement == RecommendationPlacement.RELATED ? anchorProductId : null,
-                    limit));
+                    limit, representativeIds, productKeys));
     RecommendationContext context = prepared.context();
     Set<String> allowed = prepared.allowed();
     String fallbackReason = null;
@@ -213,9 +230,13 @@ public final class RecommendationService {
   /**
    * Lập ngữ cảnh: sản phẩm gốc, giỏ, sở thích, số lần mua chung và danh sách ứng viên còn hàng.
    */
-  private Prepared prepare(RecommendationPlacement placement, String anchorId, int limit) {
-    Optional<Shopper> shopper = shoppers.optional();
-    String owner = shopper.map(Shopper::ownerKey).orElse(null);
+  private Prepared prepare(RecommendationPlacement placement, String anchorId, int limit,
+      Set<String> representativeIds, Map<String, String> productKeys) {
+    Optional<Shopper> currentShopper = shoppers.optional();
+    String owner = currentShopper.map(Shopper::ownerKey).orElse(null);
+    // Hot Hits uses the model's cold-start popularity route and global sales/activity.
+    boolean popularityOnly = placement == RecommendationPlacement.HOME && representativeIds != null;
+    Optional<Shopper> shopper = popularityOnly ? Optional.empty() : currentShopper;
     Product anchor =
         anchorId == null
             ? null
@@ -227,7 +248,7 @@ public final class RecommendationService {
         shopper
             .map(s -> s.cart().getItems().stream().map(i -> i.getVariant().getProduct()).distinct().toList())
             .orElse(List.of());
-    BehaviorProfile behavior = owner == null ? null : behaviors.findById(owner).orElse(null);
+    BehaviorProfile behavior = popularityOnly || owner == null ? null : behaviors.findById(owner).orElse(null);
     Set<String> categories = new LinkedHashSet<>();
     Set<String> brands = new LinkedHashSet<>();
     if (placement == RecommendationPlacement.CART)
@@ -246,6 +267,16 @@ public final class RecommendationService {
     List<String> cartIds = cart.stream().map(Product::getId).toList();
     List<String> recentIds = behavior == null ? List.of() : behavior.getRecentProducts();
     CatalogData data = catalogData();
+    if (productKeys != null) {
+      // The catalog is already ordered by sales, so each family contributes its most popular in-stock article.
+      Set<String> seenFamilies = new LinkedHashSet<>();
+      seenFamilies.add(productKeys.get(anchorId));
+      representativeIds = data.byPopularity().stream()
+          .filter(candidate -> productKeys.containsKey(candidate.productId()))
+          .filter(candidate -> seenFamilies.add(productKeys.get(candidate.productId())))
+          .map(Candidate::productId).collect(java.util.stream.Collectors.toSet());
+    }
+    if (representativeIds != null) data = restrictCatalog(data, representativeIds);
     Set<String> selectedCategories = new LinkedHashSet<>(categories);
     if (anchorCategory != null) selectedCategories.add(anchorCategory);
     List<Candidate> candidates = java.util.stream.Stream.concat(
@@ -262,7 +293,7 @@ public final class RecommendationService {
         new RecommendationContext(
             UUID.randomUUID().toString(),
             placement,
-            owner == null ? null : Fingerprint.of("subject", owner),
+            popularityOnly || owner == null ? null : Fingerprint.of("subject", owner),
             anchor == null ? null : candidate(anchor),
             cartIds,
             recentIds,
@@ -299,6 +330,17 @@ public final class RecommendationService {
     }
   }
 
+  private static CatalogData restrictCatalog(CatalogData data, Set<String> representativeIds) {
+    List<String> ids = data.scope().eligibleProductIds().stream()
+        .filter(representativeIds::contains).toList();
+    if (ids.equals(data.scope().eligibleProductIds())) return data;
+    Set<String> eligible = Set.copyOf(ids);
+    String key = Fingerprint.of(data.scope().cacheKey(), Fingerprint.of(ids.toArray(String[]::new)));
+    CatalogScope scope = new CatalogScope(ids, data.scope().metadata(), key);
+    return new CatalogData(data.revision(), data.byPopularity().stream()
+        .filter(candidate -> eligible.contains(candidate.productId())).toList(), eligible, scope);
+  }
+
   private static CatalogData createCatalog(long revision, List<Product> allProducts, CatalogData previous) {
     List<Candidate> candidates = allProducts.stream().filter(p -> p.isOnSale() && p.getTotalStock() > 0)
         .sorted(Comparator.comparingInt(Product::getSoldCount).reversed().thenComparing(Product::getId))
@@ -329,7 +371,7 @@ public final class RecommendationService {
     }
     Map<String, Integer> counts = new HashMap<>();
     for (Order order : orders.findAll()) {
-      if (order.getStatus() != OrderStatus.DELIVERED || !order.getPayment().isPaid()) continue;
+      if (!order.isSettledPurchase()) continue;
       Set<String> ids = new LinkedHashSet<>();
       for (OrderItem item : order.getItems()) ids.add(item.getVariant().getProduct().getId());
       if (ids.remove(anchor.getId())) ids.forEach(id -> counts.merge(id, 1, Integer::sum));
@@ -344,9 +386,12 @@ public final class RecommendationService {
       List<RecommendationResult.Item> items, Set<String> allowed, int limit) {
     Set<String> seen = new LinkedHashSet<>();
     List<RecommendationResult.Item> result = new ArrayList<>();
-    for (RecommendationResult.Item item : items) {
+    var ordered = items.stream()
+        .filter(item -> item != null && item.productId() != null && Double.isFinite(item.score()))
+        .sorted(Comparator.comparingDouble(RecommendationResult.Item::score).reversed())
+        .toList();
+    for (RecommendationResult.Item item : ordered) {
       if (result.size() >= limit) break;
-      if (item == null || item.productId() == null || !Double.isFinite(item.score())) continue;
       if (allowed.contains(item.productId()) && seen.add(item.productId())) result.add(item);
     }
     return result;

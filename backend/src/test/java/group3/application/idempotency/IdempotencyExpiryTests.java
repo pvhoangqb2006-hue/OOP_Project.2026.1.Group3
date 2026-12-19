@@ -1,7 +1,6 @@
 package group3.application.idempotency;
 
 import group3.support.fixture.BackendFixture;
-import group3.application.idempotency.IdempotencyService;
 import group3.shared.exception.ConflictException;
 import group3.shared.exception.ValidationException;
 import java.time.Clock;

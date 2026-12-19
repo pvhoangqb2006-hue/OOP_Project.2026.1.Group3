@@ -4,6 +4,7 @@ import group3.application.port.recommendation.RecommendationContext;
 import group3.application.port.recommendation.RecommendationContext.Candidate;
 import group3.application.port.recommendation.RecommendationProvider;
 import group3.application.port.recommendation.RecommendationResult;
+import group3.domain.recommendation.RecommendationPlacement;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Comparator;
@@ -36,9 +37,15 @@ public final class RuleBasedRecommendationProvider implements RecommendationProv
   public RecommendationResult recommend(RecommendationContext context) {
     long started = System.nanoTime();
     Set<String> recent = Set.copyOf(context.recentProductIds());
+    Candidate anchor = context.anchor();
+    double personalization = anchor == null ? 1.0
+        : Math.min(0.8, 0.25 * recent.stream().filter(id -> !id.equals(anchor.productId())).count());
+    if (context.placement() == RecommendationPlacement.PERSONALIZED)
+      personalization = recent.isEmpty() ? 0.0 : Math.min(0.8, 0.2 + 0.15 * recent.size());
+    final double personalWeight = personalization;
     List<RecommendationResult.Item> items =
         context.candidates().stream()
-            .map(candidate -> score(context, candidate, recent))
+            .map(candidate -> score(context, candidate, recent, personalWeight))
             .sorted(
                 Comparator.comparingDouble(Scored::score)
                     .reversed()
@@ -53,16 +60,18 @@ public final class RuleBasedRecommendationProvider implements RecommendationProv
   /**
    * Cộng điểm từng tiêu chí và giữ lại tiêu chí có điểm cao nhất làm lý do hiển thị.
    */
-  private Scored score(RecommendationContext context, Candidate candidate, Set<String> recent) {
+  private Scored score(RecommendationContext context, Candidate candidate, Set<String> recent, double personalization) {
     double total = Math.log1p(Math.max(0, candidate.soldCount())) * 0.5;
+    if (context.placement() == RecommendationPlacement.PERSONALIZED) total *= 1 - personalization;
     String reason = "POPULAR";
     double best = total;
     Candidate anchor = context.anchor();
     if (anchor != null) {
-      double bought = 4.0 * context.boughtTogether().getOrDefault(candidate.productId(), 0);
-      double category = anchor.categoryId().equals(candidate.categoryId()) ? 3.0 : 0;
-      double brand = anchor.brand().equalsIgnoreCase(candidate.brand()) ? 2.0 : 0;
-      double price = category > 0 ? priceCloseness(anchor.price(), candidate.price()) : 0;
+      double relatedWeight = 1.0 - personalization;
+      double bought = 4.0 * context.boughtTogether().getOrDefault(candidate.productId(), 0) * relatedWeight;
+      double category = anchor.categoryId().equals(candidate.categoryId()) ? 3.0 * relatedWeight : 0;
+      double brand = anchor.brand().equalsIgnoreCase(candidate.brand()) ? 2.0 * relatedWeight : 0;
+      double price = category > 0 ? priceCloseness(anchor.price(), candidate.price()) * relatedWeight : 0;
       total += bought + category + brand + price;
       if (bought > best) {
         best = bought;
@@ -81,6 +90,8 @@ public final class RuleBasedRecommendationProvider implements RecommendationProv
     if (context.preferredCategoryIds().contains(candidate.categoryId())) interest += 2.5;
     if (context.preferredBrands().contains(candidate.brand().toLowerCase(Locale.ROOT)))
       interest += 1.5;
+    if (anchor != null || context.placement() == RecommendationPlacement.PERSONALIZED)
+      interest *= 2.0 * personalization;
     total += interest;
     if (interest > best) reason = "MATCHES_INTEREST";
     if (recent.contains(candidate.productId())) total -= 0.5;

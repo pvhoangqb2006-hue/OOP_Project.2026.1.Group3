@@ -153,6 +153,22 @@ public final class TrackingService {
     return tx.durableRecommendationRecords() ? tx.recommendationWrite(action) : tx.write(action);
   }
 
+  /** Complete a storefront view already counted at page entry, without recording another interaction. */
+  public void completeView(String eventId, long dwellMillis) {
+    if (dwellMillis < 0 || dwellMillis > MAX_DWELL_MILLIS)
+      throw new ValidationException("INVALID_DWELL_TIME");
+    java.util.function.Supplier<Void> action = () -> {
+      String owner = shoppers.current().ownerKey();
+      events.findById(eventId)
+          .filter(event -> event.getType() == EventType.VIEW && event.getDwellMillis() == null)
+          .filter(event -> shoppers.ownsProfileData(owner, event.getOwnerKey()))
+          .ifPresent(event -> events.save(event.withDwellMillis(dwellMillis)));
+      return null;
+    };
+    if (tx.durableRecommendationRecords()) tx.recommendationWrite(action);
+    else tx.write(action);
+  }
+
   /**
    * Ghi sự kiện do backend tạo trong giao dịch của nghiệp vụ gọi tới; bỏ qua nếu ID đã được ghi.
    */

@@ -17,7 +17,8 @@ class StoreLayout {
     @ModelAttribute
     void layout(HttpServletRequest request, Model model) {
         if ("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod())) {
-            model.addAttribute("layout", layouts.assemble(request.getRequestURI(), request.getQueryString()));
+            model.addAttribute("layout", layouts.assemble(
+                request.getRequestURI(), request.getQueryString(), request.getParameter("dept")));
         }
     }
 

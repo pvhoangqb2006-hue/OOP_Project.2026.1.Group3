@@ -2,7 +2,6 @@ package group3.application.refund;
 
 import group3.support.fixture.BackendFixture;
 import group3.application.port.persistence.Repository;
-import group3.application.refund.RefundService;
 import group3.domain.approval.RequestStatus;
 import group3.domain.order.Order;
 import group3.domain.order.OrderStatus;

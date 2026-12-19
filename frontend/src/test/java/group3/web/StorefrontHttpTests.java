@@ -6,6 +6,8 @@ import group3.application.port.persistence.UnitOfWork;
 import group3.domain.catalog.Category;
 import group3.domain.catalog.Product;
 import group3.domain.catalog.Product.ImportedVariant;
+import group3.domain.tracking.EventType;
+import group3.domain.tracking.InteractionEvent;
 import group3.shared.money.Money;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
@@ -39,6 +41,7 @@ class StorefrontHttpTests {
   @Autowired private UnitOfWork tx;
   @Autowired private Repository<Category> categories;
   @Autowired private Repository<Product> products;
+  @Autowired private Repository<InteractionEvent> events;
   private final JsonMapper json = JsonMapper.builder().build();
 
   @Test
@@ -112,6 +115,51 @@ class StorefrontHttpTests {
       assertEquals(302, submitCartItem(browser, base, remove, 0, false).statusCode());
       assertTrue(json.readTree(get(browser, base.resolve("/api/v1/cart")).body()).get("lines").isEmpty());
     }
+  }
+
+  @Test
+  void storefrontTracksClicksViewsFavoritesAndCartBeforeRedirectedRecommendations() throws Exception {
+    String article = UUID.randomUUID().toString();
+    seedProduct(article, List.of(new ImportedVariant(article + "-m", "M", "Black", 10)), List.of());
+    URI base = URI.create("http://localhost:" + port);
+    URI detail = base.resolve("/product?id=" + article + "&rec=");
+    try (var browser = browser()) {
+      var opened = get(browser, detail);
+      assertEquals(200, opened.statusCode(), opened.body());
+      assertEquals(List.of(EventType.CLICK, EventType.VIEW), interactionTypes(article));
+      assertNull(tx.read(() -> events.findAll().stream().filter(event -> article.equals(event.getProductId())
+          && event.getType() == EventType.VIEW).findFirst().orElseThrow().getDwellMillis()));
+
+      var favorite = Pattern.compile("<form[^>]* action=\"/favorite\"[^>]*>(.*?)</form>", Pattern.DOTALL)
+          .matcher(opened.body());
+      assertTrue(favorite.find());
+      var body = new StringJoiner("&");
+      for (String field : List.of("id", "save", "back", "_csrf")) {
+        body.add(field + "=" + URLEncoder.encode(input(favorite.group(1), field), StandardCharsets.UTF_8));
+      }
+      var saved = browser.send(HttpRequest.newBuilder(base.resolve("/favorite"))
+          .header("Content-Type", "application/x-www-form-urlencoded")
+          .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(), HttpResponse.BodyHandlers.ofString());
+      assertEquals(302, saved.statusCode(), saved.body());
+      assertEquals(List.of(EventType.CLICK, EventType.VIEW, EventType.FAVORITE), interactionTypes(article));
+      var refreshed = get(browser, detail);
+      assertTrue(refreshed.body().contains("Saved in favorites"));
+      assertEquals(302, submitCartItem(browser, base, cartItemForm(refreshed.body()), 1, true).statusCode());
+      assertEquals(List.of(EventType.CLICK, EventType.VIEW, EventType.FAVORITE, EventType.ADD_TO_CART),
+          interactionTypes(article));
+      assertTrue(get(browser, detail).body().contains("Cart (1)"));
+      assertEquals(4, interactionTypes(article).size(), "Same product redirects must not create extra visits");
+      assertEquals(200, get(browser, base.resolve("/favorites")).statusCode());
+      assertNotNull(tx.read(() -> events.findAll().stream().filter(event -> article.equals(event.getProductId())
+          && event.getType() == EventType.VIEW).findFirst().orElseThrow().getDwellMillis()));
+      assertEquals(4, interactionTypes(article).size(), "Finishing dwell must not count another view");
+    }
+  }
+
+  private List<EventType> interactionTypes(String article) {
+    return tx.read(() -> events.findAll().stream()
+        .filter(event -> article.equals(event.getProductId()) && event.getType() != EventType.IMPRESSION)
+        .map(InteractionEvent::getType).sorted().toList());
   }
 
   private void seedProduct(String article, List<ImportedVariant> variants, List<String> images) {

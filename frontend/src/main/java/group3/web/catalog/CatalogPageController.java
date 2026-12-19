@@ -23,11 +23,12 @@ class CatalogPageController {
   String product(
       @RequestParam String id,
       @RequestParam(required = false) String sku,
+      @RequestParam(required = false) String size,
       @RequestParam(required = false) String rec,
       @RequestParam(defaultValue = "0") int photo,
       @ModelAttribute(value = "layout", binding = false) StoreLayoutView layout,
       HttpSession session,
       Model model) {
-    return renderer.render(pages.product(id, sku, rec, photo, layout.basket(), session), model);
+    return renderer.render(pages.product(id, sku, size, rec, photo, layout, session), model);
   }
 }

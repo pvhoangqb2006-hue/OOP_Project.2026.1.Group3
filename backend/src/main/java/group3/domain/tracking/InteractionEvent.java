@@ -75,6 +75,12 @@ public final class InteractionEvent extends BaseEntity {
         : fingerprintOf(ownerKey, type, productId, recommendationRequestId, dwellMillis, occurredAt);
   }
 
+  /** Add server-measured dwell time without changing the original event identity. */
+  public InteractionEvent withDwellMillis(long millis) {
+    return new InteractionEvent(getId(), ownerKey, type, productId, recommendationRequestId,
+        millis, occurredAt, receivedAt, fromBackend, fingerprint);
+  }
+
   /**
    * Tính dấu vân tay từ các trường do bên gửi quyết định; dùng chung khi so sánh sự kiện gửi lại.
    */

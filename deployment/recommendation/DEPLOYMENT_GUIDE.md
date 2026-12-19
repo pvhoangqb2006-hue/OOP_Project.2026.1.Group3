@@ -12,7 +12,7 @@ Hướng dẫn này dành cho trường hợp một thành viên sở hữu Post
 
 Ví dụ IP riêng của database server là `192.168.1.50`, tên database là `fashion_store`, role JDBC là `fashion_backend`. Thay những giá trị này bằng thông tin thực tế của nhóm. Nếu PostgreSQL được ánh xạ sang cổng khác, dùng đúng cổng hiện có. Máy database cần PostgreSQL đang hoạt động, Docker Engine hoặc Docker Desktop với Compose v2. Máy website cần JDK 25, Python 3 và mạng để Maven tải thư viện lần đầu. Các lệnh build service tải dependency Python đã ghim phiên bản; model refit 17,51 MB được đóng gói cùng code.
 
-Trên máy phát triển, kiểm tra thay đổi và đưa toàn bộ code đã cập nhật lên nhánh chung, gồm `backend`, `frontend`, `database/migrations/V007__realtime_recommendations.sql` và `deployment/recommendation/`. Giữ nguyên raw H&M CSV, notebook và mật khẩu trong phạm vi lưu trữ riêng.
+Trên máy phát triển, kiểm tra thay đổi và đưa toàn bộ code đã cập nhật lên nhánh chung, gồm `backend`, `frontend`, `database/migrations/V007__realtime_recommendations.sql`, `database/migrations/V008__confirmed_purchase_recommendations.sql` và `deployment/recommendation/`. Giữ nguyên raw H&M CSV, notebook và mật khẩu trong phạm vi lưu trữ riêng.
 
 Trên mỗi máy sau khi nhánh đã được cập nhật:
 
@@ -49,22 +49,25 @@ WHERE table_schema = 'public' AND table_name = 'users'
   AND column_name = 'backend_user_id';
 ```
 
-Nếu V004–V006 đã được cài đặt, áp dụng trực tiếp V007. Từ gốc repository trên database server:
+Nếu V004–V006 đã được cài đặt, áp dụng V007 và V008. Từ gốc repository trên database server:
 
 ```sh
 psql -h 127.0.0.1 -p 5432 -U postgres -W -d fashion_store -X -v ON_ERROR_STOP=1 -f database/migrations/V007__realtime_recommendations.sql
+psql -h 127.0.0.1 -p 5432 -U postgres -W -d fashion_store -X -v ON_ERROR_STOP=1 -f database/migrations/V008__confirmed_purchase_recommendations.sql
 ```
 
-Nếu database thiếu migration V004, V005 hoặc V006, áp dụng các file còn thiếu theo thứ tự trong [Database README](../../database/README.md#backend-api-persistence) rồi chạy V007. V004 khởi tạo singleton state nên chỉ chạy khi chưa có bảng này. V007 được thiết kế chạy lại an toàn.
+Nếu database thiếu migration V004, V005 hoặc V006, áp dụng các file còn thiếu theo thứ tự trong [Database README](../../database/README.md#backend-api-persistence) rồi chạy V007 và V008. V004 khởi tạo singleton state nên chỉ chạy khi chưa có bảng này. V007 và V008 được thiết kế chạy lại an toàn. V008 bổ sung lịch sử đơn xác nhận cho đề xuất cá nhân và cờ settled để giữ thống kê bán hàng đã hoàn tất.
 
 Trường hợp PostgreSQL nằm trong một Docker container, tìm tên container hiện có với `docker ps` và áp dụng vào chính container đó. Hai lệnh sau chạy được ở cả PowerShell và Bash khi thay `TEN_CONTAINER_DB` bằng tên thực tế:
 
 ```sh
 docker cp database/migrations/V007__realtime_recommendations.sql TEN_CONTAINER_DB:/tmp/V007__realtime_recommendations.sql
 docker exec -it TEN_CONTAINER_DB psql -U postgres -d fashion_store -X -v ON_ERROR_STOP=1 -f /tmp/V007__realtime_recommendations.sql
+docker cp database/migrations/V008__confirmed_purchase_recommendations.sql TEN_CONTAINER_DB:/tmp/V008__confirmed_purchase_recommendations.sql
+docker exec -it TEN_CONTAINER_DB psql -U postgres -d fashion_store -X -v ON_ERROR_STOP=1 -f /tmp/V008__confirmed_purchase_recommendations.sql
 ```
 
-Nếu sử dụng pgAdmin, mở Query Tool đúng database bằng role sở hữu schema, mở file V007 và thực thi toàn bộ file.
+Nếu sử dụng pgAdmin, mở Query Tool đúng database bằng role sở hữu schema, mở và thực thi lần lượt toàn bộ file V007 và V008.
 
 ### Cấp quyền cho role Java
 

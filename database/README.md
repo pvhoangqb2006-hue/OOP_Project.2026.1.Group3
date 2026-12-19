@@ -16,7 +16,8 @@ credentials. See that module's README for build and integration instructions.
 - `migrations/V004__persist_backend_store.sql`: transactional backend snapshot.
 - `migrations/V005__persist_backend_users.sql`: relational backend account rows.
 - `migrations/V006__persist_backend_sessions_and_events.sql`: durable HTTP sessions and interactions.
-- `migrations/V007__realtime_recommendations.sql`: revision-validated recommendation cache, durable recommendation records, per-owner behavior profiles and delivered-purchase read projection.
+- `migrations/V007__realtime_recommendations.sql`: revision-validated recommendation cache, durable recommendation records, per-owner behavior profiles and purchase read projection.
+- `migrations/V008__confirmed_purchase_recommendations.sql`: distinguish confirmed personal purchase history from paid, delivered sales.
 - `import-from-staging.sql`: atomic, checksum-tracked import of products, dataset
   customers, and historical purchases from the existing raw staging tables.
 - `import-images.py`: imports relative image paths, not image bytes.
@@ -125,12 +126,14 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
   -f database/migrations/V006__persist_backend_sessions_and_events.sql
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
   -f database/migrations/V007__realtime_recommendations.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+  -f database/migrations/V008__confirmed_purchase_recommendations.sql
 ```
 
-V004–V007 can run independently of the catalog migrations. On startup, the
+V004–V008 can run independently of the catalog migrations. On startup, the
 backend backfills any existing account rows and moves interaction history
 from the snapshot to `public.backend_interaction_events` in a transaction.
-V007 can be applied repeatedly. The upgraded backend backfills historical web-store recommendation records, behavior profiles and paid delivered orders from V004 into indexed tables, keeping purchase projection changes in the same transaction as checkout, delivery and refund. Behavior profiles and interaction events are updated in the same lightweight transaction. It preserves H&M imported history. Restart all backend instances using the upgraded code.
+V007 and V008 can be applied repeatedly. The upgraded backend backfills recommendation records, behavior profiles and confirmed web-store orders from V004 into indexed tables, keeping personal purchase and settled-sale projection changes in the same transaction as checkout, delivery, cancellation and refund. The personal purchase history becomes eligible immediately after checkout confirmation; global sales and co-purchases use paid, delivered orders. Behavior profiles and interaction events are updated in the same lightweight transaction. It preserves H&M imported history. Restart all backend instances using the upgraded code.
 Spring Session stores active sessions in `public.backend_http_session` and
 `public.backend_http_session_attributes`. See the
 [backend PostgreSQL instructions](../backend/README.md#postgresql-profile)

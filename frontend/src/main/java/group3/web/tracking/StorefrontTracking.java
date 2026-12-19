@@ -2,6 +2,7 @@ package group3.web.tracking;
 
 import group3.application.tracking.TrackingService;
 import group3.application.tracking.TrackingService.EventCommand;
+import group3.application.tracking.TrackingService.Status;
 import group3.domain.tracking.EventType;
 import group3.presentation.contract.catalog.ArticleSummaryResponse;
 import group3.presentation.contract.recommendation.RecommendationResponse;
@@ -27,29 +28,52 @@ public final class StorefrontTracking {
     this.events = events;
   }
 
-  private record Visit(String articleId, String recommendationId, long start) implements Serializable {
+  private record Visit(String articleId, String recommendationId, long start, String viewEventId) implements Serializable {
     @Serial
     private static final long serialVersionUID = 1L;
   }
 
   public void finishDetail(HttpSession session, HttpServletRequest request) {
     var visit = (Visit) session.getAttribute(VISIT_ATTRIBUTE);
-    if (visit == null
+    if (visit == null || !"GET".equals(request.getMethod())
         || ("/product".equals(request.getRequestURI())
             && visit.articleId().equals(request.getParameter("id")))) {
       return;
     }
     session.removeAttribute(VISIT_ATTRIBUTE);
     long dwell = Math.clamp(System.currentTimeMillis() - visit.start(), 0L, MAX_DWELL_MILLIS);
-    send(EventType.VIEW, visit.articleId(), visit.recommendationId(), dwell);
+    try {
+      if (visit.viewEventId() != null) {
+        events.completeView(visit.viewEventId(), dwell);
+      } else {
+        // Sessions created before immediate view tracking may still have a deferred view.
+        events.record(event(EventType.VIEW, visit.articleId(), visit.recommendationId(), dwell));
+      }
+    } catch (RuntimeException ignored) {
+      // Tracking is supplemental to browsing.
+    }
   }
 
   public void open(HttpSession session, String articleId, String recommendationId) {
     var last = (Visit) session.getAttribute(VISIT_ATTRIBUTE);
     if (last != null && last.articleId().equals(articleId)) return;
-    send(EventType.CLICK, articleId, recommendationId, null);
-    session.setAttribute(
-        VISIT_ATTRIBUTE, new Visit(articleId, recommendationId, System.currentTimeMillis()));
+    String attributed = recommendationId == null || recommendationId.isBlank() ? null : recommendationId;
+    try {
+      var view = event(EventType.VIEW, articleId, attributed, null);
+      var results = events.recordBatch(List.of(event(EventType.CLICK, articleId, attributed, null), view));
+      if (attributed != null && results.stream().allMatch(result -> "UNKNOWN_RECOMMENDATION".equals(result.code()))) {
+        // Expired recommendation IDs must not suppress the genuine visit itself.
+        attributed = null;
+        view = event(EventType.VIEW, articleId, null, null);
+        results = events.recordBatch(List.of(event(EventType.CLICK, articleId, null, null), view));
+      }
+      if (results.getLast().status() == Status.ACCEPTED || results.getLast().status() == Status.DUPLICATE) {
+        session.setAttribute(VISIT_ATTRIBUTE,
+            new Visit(articleId, attributed, System.currentTimeMillis(), view.eventId()));
+      }
+    } catch (RuntimeException ignored) {
+      // Tracking is supplemental to browsing.
+    }
   }
 
   public RecommendationResponse strip(Supplier<RecommendationResponse> load) {
@@ -72,14 +96,6 @@ public final class StorefrontTracking {
             .toList();
     try {
       events.recordBatch(batch);
-    } catch (RuntimeException ignored) {
-      // Tracking is supplemental to browsing.
-    }
-  }
-
-  private void send(EventType type, String articleId, String recommendationId, Long dwell) {
-    try {
-      events.record(event(type, articleId, recommendationId, dwell));
     } catch (RuntimeException ignored) {
       // Tracking is supplemental to browsing.
     }

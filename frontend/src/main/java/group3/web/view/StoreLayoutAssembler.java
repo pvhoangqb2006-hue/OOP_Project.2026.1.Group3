@@ -10,14 +10,10 @@ import group3.domain.cart.Cart;
 import group3.domain.cart.CartItem;
 import group3.presentation.contract.account.UserResponse;
 import group3.presentation.contract.catalog.ArticleSummaryResponse;
-import group3.presentation.contract.catalog.CategoryResponse;
-import group3.web.catalog.taxonomy.CatalogTaxonomyRegistry;
-import group3.web.catalog.taxonomy.TaxonomyModels.DepartmentMenuView;
+import group3.web.catalog.taxonomy.CatalogNavigation;
 import java.util.List;
-import java.util.Locale;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
-import org.springframework.web.util.UriComponentsBuilder;
 
 @Component
 public final class StoreLayoutAssembler {
@@ -26,24 +22,21 @@ public final class StoreLayoutAssembler {
   private final CartService carts;
   private final WishlistService wishlist;
   private final CatalogService catalog;
-  private final CatalogTaxonomyRegistry taxonomy;
 
   public StoreLayoutAssembler(
       CurrentIdentity identity,
       AccountService accounts,
       CartService carts,
       WishlistService wishlist,
-      CatalogService catalog,
-      CatalogTaxonomyRegistry taxonomy) {
+      CatalogService catalog) {
     this.identity = identity;
     this.accounts = accounts;
     this.carts = carts;
     this.wishlist = wishlist;
     this.catalog = catalog;
-    this.taxonomy = taxonomy;
   }
 
-  public StoreLayoutView assemble(String path, String query) {
+  public StoreLayoutView assemble(String path, String query, String department) {
     var user = identity.userId() == null ? null : UserResponse.of(accounts.viewProfile());
     boolean shopper = user == null || user.role() == Role.CUSTOMER;
     var saved = shopper
@@ -52,24 +45,9 @@ public final class StoreLayoutAssembler {
     var savedIds = saved.stream().map(ArticleSummaryResponse::articleId).collect(Collectors.toSet());
     var basket = shopper ? basketView(carts.viewCart()) : null;
     String returnTo = query == null ? path : path + "?" + query;
-    List<CategoryResponse> categories =
-        catalog.getCategories().stream().map(CategoryResponse::of).toList();
-    List<DepartmentMenuView> departments = taxonomy.menuViews(categories);
-    String activeDepartment = parseActiveDepartment(query);
     return new StoreLayoutView(
-        user, shopper, saved, savedIds, basket, path, returnTo, departments, activeDepartment);
-  }
-
-  private static String parseActiveDepartment(String query) {
-    if (query == null || query.isBlank()) {
-      return null;
-    }
-    String raw =
-        UriComponentsBuilder.newInstance().query(query).build().getQueryParams().getFirst("dept");
-    if (raw == null || raw.isBlank()) {
-      return null;
-    }
-    return raw.strip().toUpperCase(Locale.ROOT);
+        user, shopper, saved, savedIds, basket, path, returnTo,
+        new CatalogNavigation(catalog.directory()), department);
   }
 
   private static StoreLayoutView.Basket basketView(Cart cart) {

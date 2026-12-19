@@ -1,5 +1,6 @@
 package group3.application.catalog;
 
+import group3.application.port.persistence.CatalogMetadata;
 import group3.application.port.persistence.Repository;
 import group3.application.port.persistence.UnitOfWork;
 import group3.application.security.AccessPolicy;
@@ -10,6 +11,7 @@ import group3.domain.catalog.ProductSort;
 import group3.domain.catalog.ProductVariant;
 import group3.domain.order.Order;
 import group3.domain.order.OrderItem;
+import group3.shared.crypto.Fingerprint;
 import group3.shared.exception.ConflictException;
 import group3.shared.exception.NotFoundException;
 import group3.shared.exception.ValidationException;
@@ -24,6 +26,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BinaryOperator;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -45,6 +49,7 @@ public class CatalogService {
   private final Repository<Category> categories;
   // Repository lưu đơn hàng để thống kê các sản phẩm mua cùng.
   private final Repository<Order> orders;
+  private final CatalogMetadata metadata;
 
   /**
    * Nhận và lưu các thành phần phụ thuộc qua constructor để sử dụng trong các phương thức của lớp.
@@ -55,6 +60,12 @@ public class CatalogService {
       Repository<Order> orders,
       UnitOfWork tx,
       AccessPolicy access) {
+    this(products, categories, orders, tx, access, ids -> Map.of());
+  }
+
+  public CatalogService(Repository<Product> products, Repository<Category> categories,
+      Repository<Order> orders, UnitOfWork tx, AccessPolicy access, CatalogMetadata metadata) {
+    this.metadata = metadata;
     this.tx = tx;
     this.access = access;
     this.products = products;
@@ -226,8 +237,14 @@ public class CatalogService {
    * @param items Các phần tử của trang kết quả.
    * @param nextCursor Con trỏ trang tiếp theo, null nếu không có.
    * @param catalogRevision Phiên bản danh mục dùng khi phân trang.
+   * @param total Tổng số sản phẩm khớp trước khi phân trang.
    */
-  public record Page(java.util.List<Product> items, String nextCursor, String catalogRevision) {}
+  public record Page(List<Product> items, String nextCursor, String catalogRevision, int total) {}
+
+  public CatalogDirectory directory() {
+    return tx.catalogRead(() -> CatalogDirectory.from(
+        products.findAll().stream().filter(Product::isOnSale).toList(), metadata));
+  }
 
   /**
    * Phân trang danh sách đang bán, chỉ lọc theo danh mục; giữ cho các client đang dùng API cũ.
@@ -241,23 +258,38 @@ public class CatalogService {
    * vân tay truy vấn và vị trí đã đọc; catalog hoặc truy vấn thay đổi thì con trỏ cũ hết hiệu lực.
    */
   public Page page(CatalogQuery query, String cursor, int limit) {
+    return page(query, cursor, limit, null);
+  }
+
+  public Page page(CatalogQuery query, String cursor, int limit, CatalogDirectory.Selection selection) {
     return tx.catalogRead(
         () -> {
           if (limit < 1 || limit > 50) throw new ValidationException("INVALID_LIMIT");
           CatalogQuery criteria = query == null ? CatalogQuery.all() : query;
           long revision = tx.catalogRevision();
           String filter = criteria.fingerprint(limit);
+          if (selection != null) {
+            filter = Fingerprint.of(filter, selection.fingerprint());
+          }
           int offset = cursor == null ? 0 : decodeCursor(cursor, revision, filter);
-          List<Product> matched =
-              products.findAll().stream()
-                  .filter(Product::isOnSale)
-                  .filter(criteria::matches)
-                  .sorted(criteria.comparator())
-                  .toList();
+          var candidates = products.findAll().stream()
+              .filter(Product::isOnSale)
+              .filter(p -> selection == null || selection.articleIds().contains(p.getId()))
+              .filter(criteria::matches);
+          if (selection != null) {
+            // Choose among matching articles before sorting or paging, so a color/size filter
+            // can reveal a different article and no product code spills into a later page.
+            var representatives = candidates.collect(Collectors.toMap(
+                p -> selection.productKeys().get(p.getId()),
+                Function.identity(),
+                BinaryOperator.minBy(Comparator.comparing(Product::getId))));
+            candidates = representatives.values().stream();
+          }
+          List<Product> matched = candidates.sorted(criteria.comparator()).toList();
           List<Product> selected = matched.stream().skip(offset).limit(limit).map(tx::snapshot).toList();
           int end = offset + selected.size();
           String next = end < matched.size() ? encodeCursor(revision, filter, end) : null;
-          return new Page(selected, next, "" + revision);
+          return new Page(selected, next, "" + revision, matched.size());
         });
   }
 

@@ -8,10 +8,11 @@ Gói triển khai chứa mã phục vụ và artifact đã refit đến hết 22
 
 ## 1. Nâng schema database hiện có
 
-Áp dụng V007 bằng role sở hữu các bảng, sau V004–V006. Lệnh chạy ở thư mục gốc repo.
+Áp dụng V007 và V008 bằng role sở hữu các bảng, sau V004–V006. Lệnh chạy ở thư mục gốc repo.
 
 ```bash
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f database/migrations/V007__realtime_recommendations.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f database/migrations/V008__confirmed_purchase_recommendations.sql
 ```
 
 Nếu backend dùng role riêng (ví dụ `fashion_backend`), cấp các quyền sau bằng role quản trị database.
@@ -22,7 +23,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.backend_recommendation_purchases 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.backend_behavior_profiles TO fashion_backend;
 ```
 
-Các quyền V004–V006 vẫn cần theo tài liệu backend. Migration V007 có thể chạy lại. Restart tất cả instance Java bằng mã mới để backfill đơn đã giao và thanh toán, hồ sơ hành vi và các bản ghi gợi ý trước đó. Tín hiệu mua được cập nhật cùng giao dịch thay đổi đơn, sự kiện và hồ sơ hành vi được ghi cùng giao dịch riêng. Catalog đọc từ cache xác thực revision trong database, dữ liệu H&M import hiện có vẫn dùng được. Thay đổi tồn kho và catalog phải đi qua nghiệp vụ backend hiện hành để state cửa hàng được cập nhật nhất quán.
+Các quyền V004–V006 vẫn cần theo tài liệu backend. Migration V007 và V008 có thể chạy lại. Restart tất cả instance Java bằng mã mới để backfill đơn đã xác nhận, hồ sơ hành vi và các bản ghi gợi ý trước đó. Lịch sử mua cá nhân được cập nhật khi đơn xác nhận thành công, và loại bỏ khi đơn hủy hoặc hoàn tiền. Mức bán chạy toàn cửa hàng và sản phẩm thường mua cùng vẫn dựa trên đơn đã giao và thanh toán. Tín hiệu mua được cập nhật cùng giao dịch thay đổi đơn, sự kiện và hồ sơ hành vi được ghi cùng giao dịch riêng. Catalog đọc từ cache xác thực revision trong database, dữ liệu H&M import hiện có vẫn dùng được. Thay đổi tồn kho và catalog phải đi qua nghiệp vụ backend hiện hành để state cửa hàng được cập nhật nhất quán.
 
 ## 2. Khởi động Python
 
@@ -54,6 +55,14 @@ curl 'http://127.0.0.1:8080/api/v1/recommendations/home?limit=12'
 ```
 
 Kiểm tra `model_version` bằng `1.2.0+2bb50226691f`, `items` có sản phẩm đang bán và dữ liệu fallback. Khi dịch vụ Python không khả dụng Java tự dùng luật dự phòng. Model nhận snapshot catalog bằng khóa cache, gửi lại full catalog nếu service khởi động lại hoặc cache bị loại bỏ. Backend luôn kiểm tra trạng thái bán và tồn kho theo revision PostgreSQL trước khi ghi request.
+
+### Gợi ý dành cho khách hàng
+
+`Picked for you` gọi placement `PERSONALIZED`. Khi chưa có tín hiệu cá nhân, model dùng Popularity hoặc lịch sử mua theo chính sách cohort. Khi có click, view, favorite hoặc add to cart, model bổ sung hồ sơ tương tác vào truy hồi nội dung và cộng tác, kể cả khi khách chưa mua hàng. Tỷ trọng tăng theo các article đã tương tác (35%, 50%, 65%, tối đa 80%). Những khách đã mua hàng vẫn có thể nhận gợi ý mua lại và mua tiếp theo bên cạnh sở thích mới. `Hot Hits` tiếp tục dùng mức phổ biến toàn cửa hàng.
+
+### Gợi ý trên trang chi tiết
+
+`You may also like` gọi placement `RELATED` cùng các tương tác của phiên hoặc tài khoản. Khi khách tương tác với các article khác sản phẩm đang xem, model tăng dần tỷ trọng hồ sơ cá nhân (25%, 50%, 75%, tối đa 80%) trong truy hồi nội dung và cộng tác. Nạp lại trang hay click lặp cùng article không làm tăng số article đã tương tác. Model vẫn giữ ngữ cảnh của sản phẩm đang xem khi đủ tín hiệu cá nhân hóa.
 
 ## 4. Theo dõi và cập nhật
 

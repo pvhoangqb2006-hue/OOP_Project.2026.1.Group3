@@ -2,16 +2,11 @@
 <div th:fragment="product" class="page-stack" th:with="item=${page.item},selected=${page.selected},images=${page.gallery.images},photo=${page.gallery.photo},rec=${page.recommendationId},addToCart=${page.addToCart}">
   <div class="breadcrumb" aria-label="Breadcrumb">
     <a class="link" href="/">Home</a>
-    <th:block th:if="${page.departmentName != null and page.departmentHref != null}">
+    <th:block th:each="crumb : ${layout.navigation.articlePath(item.articleId)}">
       <span class="muted">/</span>
-      <a class="link" th:href="${page.departmentHref}" th:text="${page.departmentName}">Department</a>
+      <a class="link" th:href="${crumb.href}" th:text="${crumb.label}"></a>
     </th:block>
-    <th:block th:if="${item.category != null}">
-      <span class="muted">/</span>
-      <a class="link" th:href="@{/shop(category=${item.category.categoryId})}" th:text="${item.category.name}">Category</a>
-    </th:block>
-    <span class="muted">/</span>
-    <span class="muted" th:text="${item.title}">Product</span>
+    <span class="muted" th:text="${layout.navigation.appearance(item.articleId)}"></span>
   </div>
   <div><a class="button" href="/">← Back to shop</a></div>
   <div class="details"><div class="gallery stack">
@@ -22,9 +17,22 @@
     <p class="eyebrow" th:text="${item.brand}"></p><h1 th:text="${item.title}"></h1><p class="price" th:text="${@display.money(selected != null ? selected.price : item.price)}"></p>
     <p th:if="${item.category}" class="muted" th:text="|Category · ${item.category.name}|"></p><p th:text="${item.description}"></p>
     <p class="stock" th:text="${selected == null ? 'Currently unavailable' : selected.availableQuantity + ' available in this variant'}"></p>
-    <h3>Select size &amp; color</h3><div class="row"><th:block th:each="s : ${item.skus}">
-      <a th:if="${s.availableQuantity > 0 and s.availability == 'IN_STOCK'}" class="button chip" th:attr="aria-pressed=${s == selected}" th:href="@{/product(id=${item.articleId},sku=${s.skuId},photo=${photo},rec=${rec})}" th:text="|${s.size} · ${s.color}|"></a>
-      <button th:unless="${s.availableQuantity > 0 and s.availability == 'IN_STOCK'}" disabled th:text="|${s.size} · ${s.color}|"></button></th:block></div>
+    <div class="stack" th:unless="${page.colors.isEmpty()}">
+      <h3>Color</h3>
+      <div class="row color-options" aria-label="Product colors">
+        <a th:each="color : ${page.colors}" class="color-option" th:with="imageSource=${@display.imageUrl(color.imageUrl)}"
+           th:href="${color.selected} ? _ : @{/product(id=${color.articleId},size=${selected?.size})}"
+           th:attr="aria-current=${color.selected ? 'true' : null}"
+           th:title="${color.label}">
+          <img th:if="${color.imageUrl != null}" th:src="${imageSource}" alt="" loading="lazy" decoding="async">
+          <span th:text="${color.label}"></span>
+        </a>
+      </div>
+    </div>
+    <h3 th:text="${page.separateColorSelection() ? 'Select size' : 'Select size &amp; color'}">Select size</h3>
+    <div class="row"><th:block th:each="s : ${item.skus}" th:with="label=${page.separateColorSelection() ? s.size : s.size + ' · ' + s.color}">
+      <a th:if="${s.availableQuantity > 0 and s.availability == 'IN_STOCK'}" class="button chip" th:attr="aria-pressed=${s == selected}" th:href="@{/product(id=${item.articleId},sku=${s.skuId},photo=${photo},rec=${rec})}" th:text="${label}"></a>
+      <button th:unless="${s.availableQuantity > 0 and s.availability == 'IN_STOCK'}" disabled th:text="${label}"></button></th:block></div>
     <form th:if="${addToCart != null}" th:action="@{/cart/item}" method="post" class="stack">
       <input type="hidden" name="sku" th:value="${addToCart.sku}"><input type="hidden" name="existing" th:value="${addToCart.existing}">
       <input type="hidden" name="revision" th:value="${addToCart.revision}"><input type="hidden" name="key" th:value="${addToCart.key}"><input type="hidden" name="back" th:value="${layout.returnTo}">
@@ -35,17 +43,7 @@
       <input type="hidden" name="id" th:value="${item.articleId}"><input type="hidden" name="save" th:value="${!on}"><input type="hidden" name="back" th:value="${layout.returnTo}"><button th:text="${on ? '♥ Saved in favorites' : '♡ Save to favorites'}"></button>
     </form>
   </div></div>
-  <hr th:if="${page.recommendationRails != null and !page.recommendationRails.isEmpty()}">
-  <section th:each="rail : ${page.recommendationRails}" th:id="${rail.railId}" class="discovery">
-    <div>
-      <h2 th:text="${rail.title}">Recommendations</h2>
-      <p th:if="${rail.subtitle != null}" class="muted" th:text="${rail.subtitle}"></p>
-    </div>
-    <div class="grid compact">
-      <th:block th:each="pick : ${rail.items}">
-        <article th:replace="~{catalog :: card(${pick.article},${pick.reasonCode},${rail.requestId})}"></article>
-      </th:block>
-    </div>
-  </section>
+  <hr th:if="${page.related != null and !page.related.items.isEmpty()}">
+  <section th:replace="~{catalog :: strip(${page.related}, 'You may also like', null)}"></section>
 </div>
 </body></html>

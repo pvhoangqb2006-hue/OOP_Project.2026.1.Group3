@@ -9,6 +9,11 @@
   <version>0.0.1-SNAPSHOT</version>
   <packaging>pom</packaging>
 
+  <build>
+    <!-- The demo launcher also uses target/ for runtime coordination. -->
+    <directory>${project.basedir}/target/aggregator</directory>
+  </build>
+
   <modules>
     <module>backend</module>
     <module>frontend</module>

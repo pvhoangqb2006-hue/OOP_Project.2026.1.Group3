@@ -1,17 +1,25 @@
 package group3.web;
 
+import group3.application.catalog.CatalogDirectory;
+import group3.application.catalog.CatalogDirectory.Branch;
+import group3.application.catalog.CatalogDirectory.Selection;
+import group3.application.catalog.CatalogQuery;
+import group3.application.catalog.CatalogService;
 import group3.domain.catalog.ProductSort;
+import group3.configuration.demo.DemoDataset;
 import group3.presentation.contract.catalog.ArticleSummaryResponse;
-import group3.presentation.contract.catalog.CategoryResponse;
 import group3.presentation.contract.common.MoneyResponse;
-import group3.presentation.http.catalog.CatalogController;
-import group3.presentation.http.recommendation.RecommendationController;
+import group3.presentation.contract.recommendation.RecommendationResponse;
+import group3.application.recommendation.RecommendationService;
+import group3.domain.recommendation.RecommendationPlacement;
 import group3.presentation.http.wishlist.WishlistController;
-import group3.web.catalog.taxonomy.CatalogTaxonomyRegistry;
-import group3.web.catalog.taxonomy.TaxonomyModels.DepartmentMenuView;
+import group3.shared.money.Money;
+import group3.web.catalog.taxonomy.CatalogNavigation;
 import group3.web.mvc.StorefrontRedirects;
 import group3.web.tracking.StorefrontTracking;
+import group3.web.view.StoreLayoutView;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.util.*;
 import org.springframework.stereotype.Component;
@@ -19,115 +27,98 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-import org.springframework.web.util.UriComponentsBuilder;
 
 @Controller
 class CatalogPages {
-  private final CatalogController catalog;
+  private final CatalogService catalog;
   private final WishlistController wishlist;
   private final StorefrontTracking tracking;
-  private final RecommendationController recommendations;
-  private final CatalogTaxonomyRegistry taxonomy;
+  private final RecommendationService recommendations;
 
   CatalogPages(
-      CatalogController catalog,
+      CatalogService catalog,
       WishlistController wishlist,
       StorefrontTracking tracking,
-      RecommendationController recommendations,
-      CatalogTaxonomyRegistry taxonomy) {
+      RecommendationService recommendations) {
     this.catalog = catalog;
     this.wishlist = wishlist;
     this.tracking = tracking;
     this.recommendations = recommendations;
-    this.taxonomy = taxonomy;
   }
 
+  private static final int HOME_RAIL_LIMIT = 30;
+  private static final int COLLECTION_PAGE_SIZE = 30;
+  private static final BigDecimal PRICE_SLIDER_STEP = BigDecimal.valueOf(1000);
+
+  private static final List<String> FILTERS = List.of(
+      "dept", "index", "group", "category", "style", "pattern", "q", "brand", "size", "color",
+      "min_price", "max_price", "sort");
+
   @GetMapping({"/", "/shop", "/index.html"})
-  String shop(@RequestParam Map<String, String> filters, Model model) {
-    List<CategoryResponse> categories = catalog.categories().items();
-    ProductSort sort = parseSort(filters.get("sort"));
-    var page =
-        catalog.list(
-            12,
-            filters.get("cursor"),
-            filters.get("category"),
-            filters.get("q"),
-            filters.get("brand"),
-            price(filters.get("min_price")),
-            price(filters.get("max_price")),
-            filters.get("size"),
-            filters.get("color"),
-            sort);
-
-    DepartmentMenuView activeDept =
-        taxonomy.findByCode(filters.get("dept")).map(dept -> dept.toMenuView(categories)).orElse(null);
-    boolean editorialHome = isEditorialHome(filters);
-
-    model.addAttribute("filters", filters);
-    model.addAttribute("categories", categories);
-    model.addAttribute("products", page.items());
-    if (page.nextCursor() != null) {
-      var next = UriComponentsBuilder.fromPath("/shop");
-      filters.forEach(
-          (k, v) -> {
-            if (!"cursor".equals(k) && v != null && !v.isBlank()) {
-              next.queryParam(k, v);
-            }
-          });
-      model.addAttribute(
-          "next", next.queryParam("cursor", page.nextCursor()).build().encode().toUriString());
+  String shop(@RequestParam Map<String, String> params,
+      @ModelAttribute(value = "layout", binding = false) StoreLayoutView layout, Model model) {
+    var filters = new LinkedHashMap<String, String>();
+    for (String key : FILTERS) {
+      String value = params.get(key);
+      if (value != null && !value.isBlank()) filters.put(key, value.strip());
     }
-    tracking.impressions(page.items(), null);
-
-    var picks = tracking.strip(() -> recommendations.home(4));
-    var personal = tracking.strip(() -> recommendations.personalized(4));
-    model.addAttribute("picks", picks);
-    model.addAttribute("personal", personal);
-    model.addAttribute("activeDept", activeDept);
+    var navigation = layout.navigation();
+    var branch = new Branch(filters.get("dept"), filters.get("index"), filters.get("group"),
+        filters.get("style"), filters.get("pattern"));
+    var selection = navigation.directory().select(branch);
+    var query = new CatalogQuery(filters.get("q"), filters.get("category"), filters.get("brand"),
+        price(filters.get("min_price")), price(filters.get("max_price")), filters.get("size"),
+        filters.get("color"), parseSort(filters.get("sort")));
+    var page = catalog.page(query, params.get("cursor"), COLLECTION_PAGE_SIZE, selection);
+    var products = page.items().stream().map(ArticleSummaryResponse::of).toList();
+    boolean editorialHome = filters.isEmpty() && params.get("cursor") == null;
+    var crumbs = navigation.breadcrumbs(filters);
+    model.addAttribute("filters", filters);
+    model.addAttribute("crumbs", crumbs);
+    model.addAttribute("options", navigation.options(filters));
+    model.addAttribute("priceCeiling", priceCeiling(navigation.directory(), query));
+    model.addAttribute("products", products);
+    model.addAttribute("total", page.total());
     model.addAttribute("editorialHome", editorialHome);
-    model.addAttribute("kaggleColors", taxonomy.kaggleColors());
+    if (page.nextCursor() != null) {
+      var next = new LinkedHashMap<>(filters);
+      next.put("cursor", page.nextCursor());
+      model.addAttribute("next", CatalogNavigation.href(next));
+    }
+    tracking.impressions(products, null);
 
     if (editorialHome) {
-      List<DepartmentMenuView> spotlights = taxonomy.menuViews(categories);
-      List<ArticleSummaryResponse> hotHits =
-          catalog.list(4, null, null, null, null, null, null, null, null, ProductSort.BEST_SELLING).items();
-      List<ArticleSummaryResponse> newArrivals =
-          catalog.list(4, null, null, null, null, null, null, null, null, ProductSort.NEWEST).items();
-      List<ArticleSummaryResponse> seasonalEdit =
-          catalog.list(4, null, null, null, null, null, null, null, null, ProductSort.PRICE_ASC).items();
-      model.addAttribute("spotlights", spotlights);
+      var representatives = selection.representativeArticleIds();
+      var hotHits = tracking.strip(() -> RecommendationResponse.of(recommendations.recommendForHome(
+          RecommendationPlacement.HOME, HOME_RAIL_LIMIT, representatives)));
+      var picks = tracking.strip(() -> RecommendationResponse.of(recommendations.recommendForHome(
+          RecommendationPlacement.PERSONALIZED, HOME_RAIL_LIMIT, representatives)));
       model.addAttribute("hotHits", hotHits);
-      model.addAttribute("newArrivals", newArrivals);
-      model.addAttribute("seasonalEdit", seasonalEdit);
-      tracking.impressions(hotHits, null);
-      tracking.impressions(newArrivals, null);
-      tracking.impressions(seasonalEdit, null);
+      if (hotHits == null || hotHits.items().isEmpty()) {
+        model.addAttribute("popularFallback", rail(ProductSort.BEST_SELLING, selection));
+      }
+      model.addAttribute("newArrivals", rail(ProductSort.NEWEST, selection));
+      model.addAttribute("seasonalEdit", rail(ProductSort.PRICE_ASC, selection));
+      model.addAttribute("picks", picks);
     }
     return StoreLayout.page(model, "shop");
   }
 
-  private static boolean isEditorialHome(Map<String, String> filters) {
-    if (filters == null || filters.isEmpty()) {
-      return true;
-    }
-    for (String key :
-        List.of(
-            "dept",
-            "q",
-            "category",
-            "brand",
-            "size",
-            "color",
-            "min_price",
-            "max_price",
-            "sort",
-            "cursor")) {
-      String value = filters.get(key);
-      if (value != null && !value.isBlank()) {
-        return false;
-      }
-    }
-    return true;
+  private List<ArticleSummaryResponse> rail(ProductSort sort,
+      Selection selection) {
+    var query = new CatalogQuery(null, null, null, null, null, null, null, sort);
+    var items = catalog.page(query, null, HOME_RAIL_LIMIT, selection).items().stream()
+        .map(ArticleSummaryResponse::of).toList();
+    tracking.impressions(items, null);
+    return items;
+  }
+
+  private static String priceCeiling(CatalogDirectory directory, CatalogQuery query) {
+    BigDecimal ceiling = directory.entries().stream().map(CatalogDirectory.Entry::price)
+        .max(BigDecimal::compareTo).orElse(PRICE_SLIDER_STEP);
+    if (query.minPrice() != null) ceiling = ceiling.max(query.minPrice().amount());
+    if (query.maxPrice() != null) ceiling = ceiling.max(query.maxPrice().amount());
+    return ceiling.max(PRICE_SLIDER_STEP).setScale(-3, RoundingMode.CEILING).toPlainString();
   }
 
   private static ProductSort parseSort(String value) {
@@ -141,12 +132,12 @@ class CatalogPages {
     }
   }
 
-  private static BigDecimal price(String value) {
+  private static Money price(String value) {
     if (value == null || value.isBlank()) {
       return null;
     }
     try {
-      return new BigDecimal(value.strip());
+      return new Money(new BigDecimal(value.strip()), "VND");
     } catch (NumberFormatException ignored) {
       return null;
     }
@@ -174,6 +165,16 @@ class CatalogPages {
 
 @Component("display")
 class StoreDisplay {
+  private final Optional<DemoDataset> dataset;
+
+  StoreDisplay(Optional<DemoDataset> dataset) {
+    this.dataset = dataset;
+  }
+
+  public String imageUrl(String url) {
+    return dataset.map(source -> source.browserImage(url)).orElse(url);
+  }
+
   public String money(MoneyResponse money) {
     if (money == null) {
       return "Price unavailable";

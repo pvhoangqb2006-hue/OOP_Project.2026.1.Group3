@@ -79,5 +79,19 @@
 			</plugin>
 		</plugins>
 	</build>
+	<profiles>
+		<!-- Keep the IDE's incremental compiler output separate from Maven's target directory. -->
+		<profile>
+			<id>ide-build</id>
+			<activation>
+				<property>
+					<name>m2e.version</name>
+				</property>
+			</activation>
+			<build>
+				<directory>${project.basedir}/bin</directory>
+			</build>
+		</profile>
+	</profiles>
 
 </project>

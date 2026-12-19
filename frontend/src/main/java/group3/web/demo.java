@@ -55,7 +55,7 @@ public final class demo {
                 case "--lan" -> lan = true;
                 case "--help", "-h" -> {
                     System.out.println("Fashion Store Demo [--port NUMBER] [--no-browser] [--postgres] [--lan]");
-                    System.out.println("Uses in-memory data by default. --postgres starts the local Docker database.");
+                    System.out.println("Uses data_demo/dataset_kcore_web in memory when present. --postgres starts the local Docker database.");
                     System.out.println("--lan allows connections from other devices (LAN or Tailscale).");
                     return;
                 }
@@ -97,7 +97,7 @@ public final class demo {
                 ? new FileAttribute<?>[]{PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))}
                 : new FileAttribute<?>[0];
         try (var channel = FileChannel.open(file, Set.of(StandardOpenOption.CREATE, StandardOpenOption.READ,
-                StandardOpenOption.WRITE), permissions); var lock = channel.lock()) {
+                StandardOpenOption.WRITE), permissions); var _ = channel.lock()) {
             if (channel.size() > 0)
                 return StandardCharsets.US_ASCII.decode(channel.map(FileChannel.MapMode.READ_ONLY, 0, channel.size())).toString().strip();
             String password = randomSecret();
@@ -147,7 +147,8 @@ public final class demo {
         run(process("docker", "compose", "up", "-d", "--wait", "database"));
         for (String migration : List.of("V005__persist_backend_users.sql",
                 "V006__persist_backend_sessions_and_events.sql",
-                "V007__realtime_recommendations.sql")) {
+                "V007__realtime_recommendations.sql",
+                "V008__confirmed_purchase_recommendations.sql")) {
             run(process("docker", "compose", "exec", "-T", "database", "psql", "-Xq",
                     "-v", "ON_ERROR_STOP=1", "-U", "fashion_local", "-d", "fashion_store")
                     .redirectInput(root.resolve("database/migrations").resolve(migration).toFile()));
@@ -193,6 +194,11 @@ public final class demo {
             env.put("FASHION_DEMO_SEED", "true");
             env.put("FASHION_DEMO_ADMIN_EMAIL", "local-demo-admin@example.test");
             env.put("FASHION_DEMO_ADMIN_PASSWORD", randomSecret());
+            Path dataset = root.resolve("data_demo/dataset_kcore_web");
+            if (Files.isDirectory(dataset)) {
+                env.put("FASHION_DEMO_DATASET", dataset.toString());
+                System.out.println("Loading demo catalog from " + dataset);
+            }
         }
 
         String java = Path.of(System.getProperty("java.home"), "bin", WINDOWS ? "java.exe" : "java").toString();
@@ -226,18 +232,25 @@ public final class demo {
             } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         });
         Runtime.getRuntime().addShutdownHook(stop);
+        int status;
+        boolean shuttingDown = false;
         try {
             waitForCatalog(server, origin);
             System.out.println("Fashion Store: " + landing + " (Ctrl+C to stop)");
             if (lan) printNetworkUrls(port);
             if (openBrowser && Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE))
                 Desktop.getDesktop().browse(landing);
-            int status = server.waitFor();
-            if (status != 0) throw new IOException("The store exited with status " + status);
+            status = server.waitFor();
         } finally {
             stop.run();
-            Runtime.getRuntime().removeShutdownHook(stop);
+            try {
+                Runtime.getRuntime().removeShutdownHook(stop);
+            } catch (IllegalStateException shutdownInProgress) {
+                // A Ctrl+C shutdown can run the registered hook concurrently.
+                shuttingDown = true;
+            }
         }
+        if (status != 0 && !shuttingDown) throw new IOException("The store exited with status " + status);
     }
 
     private Path buildWebSnapshot() throws Exception {
@@ -248,7 +261,7 @@ public final class demo {
         Path snapshot = Files.createTempFile("fashion-store-web-", ".jar");
         snapshot.toFile().deleteOnExit();
         try (var channel = FileChannel.open(output.resolve("web-launcher.lock"),
-                StandardOpenOption.CREATE, StandardOpenOption.WRITE); var lock = channel.lock()) {
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE); var _ = channel.lock()) {
             run(process(wrapper, "-ntp", "-pl", "frontend", "-am", "-DskipTests", "package"));
             Files.copy(root.resolve("frontend/target/fashion-store-web.jar"), snapshot,
                     StandardCopyOption.REPLACE_EXISTING);

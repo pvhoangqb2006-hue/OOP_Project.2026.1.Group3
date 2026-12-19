@@ -365,6 +365,16 @@ public final class Order extends BaseEntity {
     return status;
   }
 
+  /** A completed checkout is a personal purchase signal while the order remains valid. */
+  public boolean isConfirmedPurchase() {
+    return status == OrderStatus.CONFIRMED || status == OrderStatus.SHIPPING || status == OrderStatus.DELIVERED;
+  }
+
+  /** Global completed-sales statistics require delivery and payment. */
+  public boolean isSettledPurchase() {
+    return status == OrderStatus.DELIVERED && payment.isPaid();
+  }
+
   /**
    * Trả vận đơn, có thể null khi chưa tạo.
    */

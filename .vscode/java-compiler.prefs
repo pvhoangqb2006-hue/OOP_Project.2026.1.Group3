@@ -1,0 +1,3 @@
+# Ignore unknown nullness on unannotated method-reference contracts.
+# Keep known null violations and potential null dereferences enabled.
+org.eclipse.jdt.core.compiler.problem.nullUncheckedConversion=ignore

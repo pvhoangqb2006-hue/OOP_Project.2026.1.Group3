@@ -1,5 +1,6 @@
 package group3.presentation.http.catalog;
 
+import group3.application.catalog.CatalogDirectory.Branch;
 import group3.application.catalog.CatalogQuery;
 import group3.application.catalog.CatalogService;
 import group3.application.recommendation.RecommendationService;
@@ -47,6 +48,11 @@ public final class CatalogController {
       @RequestParam(defaultValue = "20") int limit,
       @RequestParam(required = false) String cursor,
       @RequestParam(required = false) String category,
+      @RequestParam(required = false) String dept,
+      @RequestParam(required = false) String index,
+      @RequestParam(required = false) String group,
+      @RequestParam(required = false) String style,
+      @RequestParam(required = false) String pattern,
       @RequestParam(name = "q", required = false) String keyword,
       @RequestParam(required = false) String brand,
       @RequestParam(name = "min_price", required = false) BigDecimal minPrice,
@@ -57,7 +63,8 @@ public final class CatalogController {
     var query =
         new CatalogQuery(
             keyword, category, brand, money(minPrice), money(maxPrice), size, color, sort);
-    var result = catalog.page(query, cursor, limit);
+    var branch = new Branch(dept, index, group, style, pattern);
+    var result = catalog.page(query, cursor, limit, catalog.directory().select(branch));
     return new CatalogPageResponse(
         result.items().stream().map(ArticleSummaryResponse::of).toList(),
         result.nextCursor(),

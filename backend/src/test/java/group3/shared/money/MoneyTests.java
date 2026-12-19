@@ -1,7 +1,6 @@
 package group3.shared.money;
 
 import group3.shared.exception.ValidationException;
-import group3.shared.money.Money;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;

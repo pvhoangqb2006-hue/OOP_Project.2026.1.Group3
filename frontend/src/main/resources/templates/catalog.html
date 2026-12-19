@@ -1,11 +1,13 @@
 <!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
-<div class="image" th:fragment="image(url,title)"><img th:if="${url != null and !url.isBlank()}" th:src="${url}" th:alt="${title}" loading="lazy" decoding="async"><span th:unless="${url != null and !url.isBlank()}">No image</span></div>
+<div class="image" th:fragment="image(url,title)" th:with="imageSource=${@display.imageUrl(url)}"><img th:if="${url != null and !url.isBlank()}" th:src="${imageSource}" th:alt="${title}" loading="lazy" decoding="async"><span th:unless="${url != null and !url.isBlank()}">No image</span></div>
 
 <article class="product" th:fragment="card(item,reason,rec)">
   <a th:href="@{/product(id=${item.articleId},rec=${rec})}">
     <div th:replace="~{catalog :: image(${item.imageUrl},${item.title})}"></div>
     <span th:if="${reason}" class="badge" th:text="${@display.reason(reason)}"></span>
-    <strong th:text="${item.title}"></strong><span class="price" th:text="${@display.money(item.price)}"></span>
+    <strong th:text="${item.title}"></strong>
+    <span class="muted" th:text="${layout.navigation.appearance(item.articleId)}"></span>
+    <span class="price" th:text="${@display.money(item.price)}"></span>
     <span th:class="${item.purchasable ? 'stock' : 'muted'}" th:text="${item.purchasable ? 'In stock' : 'Currently unavailable'}"></span>
   </a>
   <form th:if="${layout.shopper()}" th:action="@{/favorite}" method="post" th:with="on=${layout.savedIds.contains(item.articleId)}">
@@ -16,12 +18,17 @@
 
 <section th:fragment="strip(rec,title,caption)" class="discovery" th:if="${rec != null and !rec.items.isEmpty()}">
   <h2 th:text="${title}"></h2><p th:if="${caption != null}" class="muted" th:text="${caption}"></p>
-  <div class="grid compact"><th:block th:each="pick : ${rec.items}"><article th:replace="~{catalog :: card(${pick.article},${pick.reasonCode},${rec.requestId})}"></article></th:block></div>
+  <div class="grid compact" th:classappend="${(screen == 'product' or (screen == 'shop' and editorialHome)) ? 'home-rail-products' : ''}"
+       th:attr="tabindex=${(screen == 'product' or (screen == 'shop' and editorialHome)) ? 0 : null},role=${(screen == 'product' or (screen == 'shop' and editorialHome)) ? 'region' : null},aria-label=${title}">
+    <th:block th:each="pick : ${rec.items}"><article th:replace="~{catalog :: card(${pick.article},${pick.reasonCode},${rec.requestId})}"></article></th:block>
+  </div>
 </section>
 
 <section th:fragment="rail(items,title,caption,extraClass)" class="discovery" th:classappend="${extraClass}" th:if="${items != null and !items.isEmpty()}">
   <h2 th:text="${title}"></h2><p th:if="${caption != null}" class="muted" th:text="${caption}"></p>
-  <div class="grid compact"><th:block th:each="item : ${items}"><article th:replace="~{catalog :: card(${item},null,null)}"></article></th:block></div>
+  <div class="grid compact home-rail-products" tabindex="0" role="region" th:attr="aria-label=${title}">
+    <th:block th:each="item : ${items}"><article th:replace="~{catalog :: card(${item},null,null)}"></article></th:block>
+  </div>
 </section>
 
 <div th:fragment="shop" class="shop-page">
@@ -31,7 +38,7 @@
         <span class="badge sale-pill">SEASONAL SALE</span>
         <span>Selected styles across all departments while stocks last.</span>
       </div>
-      <a class="link" href="/shop?dept=SALE&amp;sort=PRICE_ASC">Explore Sale</a>
+      <a class="link" href="/shop?sort=PRICE_ASC">Explore Sale</a>
     </div>
 
     <section class="hero">
@@ -44,80 +51,90 @@
       </div>
     </section>
 
-    <section class="discovery" th:if="${spotlights != null and !spotlights.isEmpty()}">
-      <div class="heading">
-        <div>
-          <h2>Shop by Department</h2>
-          <p class="muted">Browse Ladieswear, Menswear, Divided, Baby &amp; Children, Sport, and Seasonal Sale.</p>
-        </div>
-      </div>
+    <section class="discovery" th:unless="${layout.navigation.departments().isEmpty()}">
+      <h2>Shop by Department</h2>
       <div class="spotlight-grid">
-        <article th:each="dept : ${spotlights}" th:class="'spotlight-card ' + ${dept.spotlight.styleClass}">
-          <p class="eyebrow" th:text="${dept.spotlight.eyebrow}">DEPARTMENT</p>
-          <h3 th:text="${dept.spotlight.title}">Title</h3>
-          <p class="muted" th:text="${dept.spotlight.subtitle}">Subtitle</p>
-          <a class="button" th:classappend="${dept.spotlight.darkSurface ? ' primary-invert' : ' primary'}" th:href="${dept.spotlight.href}" th:text="${dept.spotlight.ctaLabel}">Shop</a>
+        <article th:each="dept,stat : ${layout.navigation.departments()}" class="spotlight-card"
+                 th:classappend="${stat.index % 3 == 0 ? 'spotlight-card-dark' : 'spotlight-card-warm'}">
+          <p class="eyebrow" th:text="|${dept.count} products|"></p>
+          <h2 th:text="${dept.link.label}"></h2>
+          <div class="spotlight-links">
+            <a class="link" th:each="child : ${dept.children}" th:href="${child.link.href}" th:text="${child.link.label}"></a>
+          </div>
+          <a class="button" th:classappend="${stat.index % 3 == 0 ? 'primary-invert' : 'primary'}"
+             th:href="${dept.link.href}" th:text="|Shop ${dept.link.label}|"></a>
         </article>
       </div>
     </section>
 
-    <section th:replace="~{catalog :: rail(${hotHits},'Hot Hits','Most popular styles shoppers love right now','')}"></section>
-    <section th:replace="~{catalog :: rail(${newArrivals},'New Collections','Fresh arrivals across Ladieswear, Menswear, Divided &amp; Sport','')}"></section>
+    <section th:replace="~{catalog :: strip(${hotHits},'Hot Hits','Most popular styles shoppers love right now')}"></section>
+    <section th:replace="~{catalog :: rail(${popularFallback},'Hot Hits','Most popular styles shoppers love right now','')}"></section>
+    <section th:replace="~{catalog :: rail(${newArrivals},'New Collections','Fresh arrivals across the store','')}"></section>
     <section th:replace="~{catalog :: strip(${picks},'Picked for you',${picks?.fallback == true ? 'Popular pieces for this visit' : 'Picked based on this visit'})}"></section>
     <section th:if="${picks == null or picks.items.isEmpty()}" class="discovery"><h2>Picked for you</h2><p class="muted">Browse the collection to discover more.</p></section>
-    <section th:replace="~{catalog :: strip(${personal},'Inspired by your activity',${personal?.fallback == true ? 'Trending favorites across the store' : 'Tailored to what you browse and save'})}"></section>
     <section th:replace="~{catalog :: rail(${seasonalEdit},'Seasonal Sale Edit','Selected essentials while stocks last','sale-rail')}"></section>
   </th:block>
 
-  <th:block th:unless="${editorialHome}">
-    <section th:if="${activeDept != null}" class="hero department-hero" th:classappend="${activeDept.spotlight.darkSurface ? ' dark-banner' : ''}">
-      <div class="heading">
-        <div>
-          <p class="eyebrow" th:text="${activeDept.spotlight.eyebrow}">DEPARTMENT</p>
-          <h1 th:text="${activeDept.displayName}">Department</h1>
-          <p class="muted" th:text="${activeDept.tagline}">Tagline</p>
-        </div>
-        <a class="button" href="/">All departments</a>
-      </div>
-      <div class="row" th:if="${!activeDept.sizePresets.isEmpty()}">
-        <span class="muted">Quick sizes:</span>
-        <a class="button chip"
-           th:each="sz : ${activeDept.sizePresets}"
-           th:attr="aria-pressed=${filters['size'] == sz}"
-           th:href="@{/shop(dept=${activeDept.code},size=${sz})}"
-           th:text="${sz}">M</a>
-      </div>
-    </section>
-    <section th:replace="~{catalog :: strip(${picks},'Picked for you',${picks?.fallback == true ? 'Popular pieces for this visit' : 'Picked based on this visit'})}"></section>
-  </th:block>
-
   <section class="collection">
+    <div class="breadcrumb" aria-label="Breadcrumb" th:unless="${crumbs.isEmpty()}">
+      <a class="link" href="/">Home</a>
+      <th:block th:each="crumb : ${crumbs}">
+        <span class="muted">/</span>
+        <a class="link" th:href="${crumb.href}" th:text="${crumb.label}"></a>
+      </th:block>
+    </div>
     <div class="heading">
-      <h2>Shop the collection</h2>
-      <a th:unless="${editorialHome}" class="link" href="/">Back to editorial home</a>
+      <h2 th:text="${crumbs.isEmpty() ? 'Shop the collection' : crumbs.getLast().label}"></h2>
+      <span class="muted" th:text="${total + (total == 1 ? ' product' : ' products')}"></span>
+    </div>
+    <div th:unless="${crumbs.isEmpty()}" class="row branch-links">
+      <a class="button chip" th:each="node : ${layout.navigation.children(crumbs)}" th:href="${node.link.href}">
+        <span th:text="${node.link.label}"></span> <small th:text="${node.count}"></small>
+      </a>
     </div>
     <form class="filters" action="/shop" method="get">
-      <input type="hidden" name="q" th:value="${filters['q']}">
-      <input th:if="${filters['dept'] != null and !filters['dept'].isBlank()}" type="hidden" name="dept" th:value="${filters['dept']}">
-      <select name="category" aria-label="Category"><option value="">All categories</option>
-        <option th:each="c : ${categories}" th:value="${c.categoryId}" th:text="${c.name}" th:selected="${filters['category'] == c.categoryId}"></option></select>
+      <input th:each="entry : ${filters}"
+             th:if="${entry.key == 'dept' or entry.key == 'index' or entry.key == 'group' or entry.key == 'q'}"
+             type="hidden" th:name="${entry.key}" th:value="${entry.value}">
+      <select name="category" aria-label="Product type"><option value="">All product types</option>
+        <option th:each="c : ${options.types}" th:value="${c.key}" th:text="${c.value}" th:selected="${filters['category'] == c.key}"></option>
+      </select>
+      <select th:if="${!options.styles.isEmpty() or filters['style'] != null}" name="style" aria-label="Product name">
+        <option value="">All product names</option>
+        <option th:each="style : ${options.styles}" th:value="${style}" th:text="${style}" th:selected="${filters['style'] == style}"></option>
+      </select>
+      <select th:unless="${options.patterns.isEmpty()}" name="pattern" aria-label="Pattern">
+        <option value="">All patterns</option>
+        <option th:each="pattern : ${options.patterns}" th:value="${pattern}" th:text="${pattern}" th:selected="${filters['pattern'] == pattern}"></option>
+      </select>
       <select name="sort" aria-label="Sort products"><option value="">Default order</option>
         <option value="NEWEST" th:selected="${filters['sort']=='NEWEST'}">Newest</option><option value="BEST_SELLING" th:selected="${filters['sort']=='BEST_SELLING'}">Best selling</option>
         <option value="PRICE_ASC" th:selected="${filters['sort']=='PRICE_ASC'}">Price: low to high</option><option value="PRICE_DESC" th:selected="${filters['sort']=='PRICE_DESC'}">Price: high to low</option>
         <option value="NAME" th:selected="${filters['sort']=='NAME'}">Name: A–Z</option></select>
-      <input name="brand" placeholder="Brand" aria-label="Brand" th:value="${filters['brand']}"><input name="size" placeholder="Size (M, L…)" aria-label="Size" th:value="${filters['size']}">
-      <input name="color" placeholder="Color" aria-label="Color" th:value="${filters['color']}"><input name="min_price" type="number" min="0" placeholder="Min ₫" aria-label="Minimum price" th:value="${filters['min_price']}">
-      <input name="max_price" type="number" min="0" placeholder="Max ₫" aria-label="Maximum price" th:value="${filters['max_price']}">
-      <div class="row"><button class="primary">Apply</button><a class="button" th:href="@{/shop(q=${filters['q']})}">Clear</a></div>
+      <select name="size" aria-label="Size"><option value="">All sizes</option>
+        <option th:each="size : ${options.sizes}" th:value="${size}" th:text="${size}" th:selected="${filters['size'] == size}"></option>
+      </select>
+      <select name="color" aria-label="Color"><option value="">All colors</option>
+        <option th:each="color : ${options.colors}" th:value="${color}" th:text="${color}" th:selected="${filters['color'] == color}"></option>
+      </select>
+      <fieldset class="price-filter" data-price-filter aria-label="Price range (₫)">
+        <div class="price-fields">
+          <label>Min <input name="min_price" type="number" min="0" step="0.01" placeholder="0"
+                            aria-label="Minimum price" aria-controls="price-range-popup" th:value="${filters['min_price']}"></label>
+          <label>Max <input name="max_price" type="number" min="0" step="0.01" th:placeholder="${priceCeiling}"
+                            aria-label="Maximum price" aria-controls="price-range-popup" th:value="${filters['max_price']}"></label>
+        </div>
+        <div class="price-popover" id="price-range-popup" hidden>
+          <div class="price-slider">
+            <input data-price-min type="range" min="0" th:max="${priceCeiling}" step="1000" value="0"
+                   aria-label="Adjust minimum price">
+            <input data-price-max type="range" min="0" th:max="${priceCeiling}" step="1000" th:value="${priceCeiling}"
+                   aria-label="Adjust maximum price">
+          </div>
+        </div>
+      </fieldset>
+      <div class="row"><button class="primary">Apply</button><a class="button" th:href="${crumbs.isEmpty() ? '/' : crumbs.getLast().href}">Clear filters</a></div>
     </form>
-    <div class="color-bar row" th:if="${kaggleColors != null and !kaggleColors.isEmpty()}">
-      <span class="muted">Color groups:</span>
-      <a class="button chip"
-         th:each="col : ${kaggleColors}"
-         th:attr="aria-pressed=${filters['color'] == col}"
-         th:href="@{/shop(dept=${filters['dept']},q=${filters['q']},category=${filters['category']},color=${col})}"
-         th:text="${col}">Black</a>
-    </div>
     <div class="grid" id="products"><th:block th:each="item : ${products}"><article th:replace="~{catalog :: card(${item},null,null)}"></article></th:block></div>
     <p th:if="${products.isEmpty()}" class="muted">No products match your search or filters.</p><div th:if="${next}"><a class="button" th:href="${next}">Next page</a></div>
   </section>

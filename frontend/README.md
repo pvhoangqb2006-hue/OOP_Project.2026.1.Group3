@@ -16,6 +16,8 @@ java frontend/src/main/java/group3/web/demo.java
 
 Lệnh trên build ứng dụng và mở [cửa hàng](http://127.0.0.1:8080) với catalog mẫu trong bộ nhớ. Chế độ này chạy khi Docker đang tắt. Dữ liệu được tạo lại sau mỗi lần khởi động. Nếu cổng 8080 đang bận, terminal in cổng thay thế. Dùng `--port 8082` để chọn cổng, `--no-browser` để lấy URL trong terminal và Ctrl+C để dừng.
 
+Khi có thư mục `data_demo/dataset_kcore_web`, launcher tự nạp `articles_kcore.csv`, `transactions_kcore.csv` và ảnh trong `images/` vào kho catalog trong bộ nhớ. Mã article, product code, phân tầng, màu và số lượt mua lấy từ dataset. Giá VND, size và tồn kho được mô phỏng ổn định vì hai file CSV không chứa các trường này.
+
 Trong VS Code, mở thư mục gốc rồi chọn **Fashion Store Web Demo** trong **Run and Debug**. Lệnh `python main.py --local-demo` cũng chạy demo trong bộ nhớ.
 
 ## Kết nối qua LAN hoặc Tailscale
@@ -53,9 +55,17 @@ Preview tự chuẩn bị tài khoản, giỏ hàng hoặc đơn mẫu khi màn 
 
 Để dùng dữ liệu mẫu lưu qua các lần chạy, mở Docker rồi chạy `java frontend/src/main/java/group3/web/demo.java --postgres`. Launcher dùng PostgreSQL cục bộ ở cổng 55432 và lưu mật khẩu vào file Git-ignored `.env.fashion-local`. Giữ file đó cùng volume PostgreSQL để dùng lại dữ liệu.
 
-Để dùng PostgreSQL trên máy khác, áp dụng các migration còn thiếu đến V007 trên máy chủ. Đặt `DB_URL`, `DB_USER` và `DB_PASSWORD` theo [hướng dẫn backend](../backend/README.md#postgresql-profile), rồi chạy `python main.py` từ gốc repo. Cửa hàng và API dùng cùng máy chủ PostgreSQL cho tài khoản, phiên và tương tác. Xem [hướng dẫn triển khai hệ thống gợi ý](../deployment/recommendation/DEPLOYMENT_GUIDE.md) để khởi động và kiểm thử model thật. Hợp đồng REST có tại `/openapi.yaml`.
+Để dùng PostgreSQL trên máy khác, áp dụng các migration còn thiếu đến V008 trên máy chủ. Đặt `DB_URL`, `DB_USER` và `DB_PASSWORD` theo [hướng dẫn backend](../backend/README.md#postgresql-profile), rồi chạy `python main.py` từ gốc repo. Cửa hàng và API dùng cùng máy chủ PostgreSQL cho tài khoản, phiên và tương tác. Xem [hướng dẫn triển khai hệ thống gợi ý](../deployment/recommendation/DEPLOYMENT_GUIDE.md) để khởi động và kiểm thử model thật. Hợp đồng REST có tại `/openapi.yaml`.
 
 Cả `java frontend/src/main/java/group3/web/demo.java --postgres --lan` và `python main.py --lan` đều hỗ trợ chia sẻ cửa hàng qua mạng. Với launcher Python, chỉ cổng gateway được chia sẻ; tiến trình Java bên trong vẫn lắng nghe trên loopback.
+
+### Catalog H&M
+
+Khi dùng dữ liệu H&M, đặt `FASHION_CATALOG_IMPORT_LIMIT` theo số mã hàng ban đầu muốn chọn trước khi chạy `python main.py`. Backend cũng nhập những mã hàng đang bán chung `product_code` để đủ lựa chọn màu. Backend chỉ nhập các sản phẩm có trạng thái `ACTIVE` và có biến thể đang bán với giá VND dương. Xem [quyền đọc các bảng nguồn](../backend/README.md#postgresql-profile).
+
+Mỗi lần tải trang, menu đối chiếu `article_id` của các sản phẩm đã nhập với `products`, `product_types` và `staging_articles`. Cây danh mục đi từ `index_group_name` → `index_name` → nhóm sản phẩm → loại sản phẩm. Trang kết quả cho phép chọn tên mẫu, họa tiết, màu và kích cỡ. Menu và trang kết quả đếm mỗi `product_code` một lần trong nhánh đang xem. Sau khi lọc, cửa hàng chọn `article_id` nhỏ nhất của từng mẫu rồi mới sắp xếp và phân trang. Các mã hàng khác vẫn có thể xuất hiện khi chọn đúng màu, họa tiết hoặc kích cỡ. Sản phẩm không có `product_code` được tính riêng theo `article_id`.
+
+Thay đổi nhóm hoặc họa tiết trong bảng nguồn sẽ xuất hiện khi tải lại trang. Tên, loại, màu, size và giá dùng dữ liệu đã nhập của cửa hàng để khớp với trang chi tiết và giỏ hàng. Trang chi tiết cho phép chuyển giữa các mã hàng chung `product_code`, hiển thị ảnh, giá và size của mã hàng được chọn. Khi khởi động lại, backend bổ sung các màu còn thiếu của những mẫu đã nhập. Để thêm mẫu mới, chạy lại bước nhập với giới hạn phù hợp. Nếu database demo không có `staging_articles`, menu dùng các nhóm và loại sản phẩm hiện có.
 
 ## Build và kiểm thử
 

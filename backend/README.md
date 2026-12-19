@@ -131,6 +131,8 @@ Khách ẩn danh dùng được giỏ, danh sách yêu thích và gửi sự ki�
 
 Client gửi IMPRESSION, CLICK, VIEW với `event_id` dạng UUID; gửi lại cùng nội dung trả `DUPLICATE`, cùng ID khác nội dung bị từ chối. FAVORITE, ADD_TO_CART, REMOVE_FROM_CART và PURCHASE do backend tự ghi khi nghiệp vụ thành công. Mỗi sự kiện cập nhật hồ sơ hành vi (danh mục, thương hiệu quan tâm và sản phẩm xem gần đây). Kho RAM giữ tối đa 5.000 sự kiện gần nhất.
 
+Khi khách đăng nhập, hồ sơ hành vi, giỏ hàng và favorites được gộp vào tài khoản. Liên kết `mergedInto` của hồ sơ ẩn danh được lưu bền vững cùng trạng thái cửa hàng. Recommendation truy hồi sự kiện gốc từ tài khoản và mọi hồ sơ ẩn danh đã gộp vào tài khoản, kể cả sau khi đăng xuất hoặc khởi động lại backend. Các tương tác cá nhân giống loại, article và ngày được tính một lần khi tổng hợp tín hiệu.
+
 Backend gọi thành phần gợi ý qua `RecommendationProvider`. Mặc định dùng bộ luật trong backend (`rules-1.0`). Để gọi dịch vụ Python:
 
 ```powershell
@@ -163,9 +165,9 @@ CI/CD triển khai, health/metrics, rate limiting, cache, kiểm thử tải và
 
 ## PostgreSQL profile
 
-Apply [migrations V004–V007](../database/README.md#backend-api-persistence)
+Apply [migrations V004–V008](../database/README.md#backend-api-persistence)
 to the target PostgreSQL database. Apply V001–V003 first if you want to import
-the H&M catalog. V004–V007 also support a database without the catalog.
+the H&M catalog. V004–V008 also support a database without the catalog.
 
 For a database hosted by another team member, use its reachable LAN or VPN
 hostname in `DB_URL`. On the database host, set `listen_addresses` to the LAN
@@ -216,14 +218,26 @@ The packaged CPU recommendation service, its deployment Compose file and the ver
 
 For the optional catalog import, also grant `SELECT` on `products`,
 `product_types`, `colours`, `sizes`, `product_variants`, and `product_images`
-in the `public` schema.
+in the `public` schema. Keep read access to `products`, `product_types` and
+`product_variants` after import. For H&M navigation, keep `staging_articles`
+available and grant the backend account read access to the classification
+columns. An index helps when browsing a subset of a large import.
 
-- Set `FASHION_CATALOG_IMPORT_LIMIT` to the number of source articles to copy
-  at startup, for example `1000` for local development. The import selects
-  active articles with active, positively priced VND variants in article ID
-  order. Each article must have one price shared by those variants. The API
-  preserves article IDs and SKUs. Future starts insert missing articles and
-  preserve edits made through the backend.
+```sql
+GRANT SELECT (article_id, index_group_name, index_name, graphical_appearance_name)
+ON public.staging_articles TO fashion_backend;
+CREATE INDEX IF NOT EXISTS staging_articles_article_id_idx
+ON public.staging_articles (article_id);
+```
+
+- Set `FASHION_CATALOG_IMPORT_LIMIT` to the number of initial source articles
+  to select at startup, for example `1000` for local development. The import
+  also includes all active sibling articles with the same `product_code` and
+  active, positively priced VND variants, so the product detail page can offer
+  their colors. Each article must have one price shared by those variants.
+  The API preserves article IDs and SKUs. On future starts, including when the
+  limit is omitted, existing imported product families are completed using the
+  same source-table read grants, while edits made through the backend are preserved.
 - The importer uses full HTTP(S) URLs in `product_images.image_path` directly.
   For dataset files stored as relative paths, set `FASHION_CATALOG_IMAGE_BASE_URL`
   to the browser-accessible HTTP(S) directory serving those files.

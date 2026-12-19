@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 
 class RecommendationSignalsTests {
   @Test
-  void onlyDeliveredPaidOrdersFromThisShopperCountAndReturningRequiresNewSession() {
+  void confirmedOrdersCountForPersonalHistoryWhileOnlySettledOrdersCountForSales() {
     var f = new BackendFixture();
     Instant firstSession = f.clock.instant();
     deliver(f);
@@ -33,17 +33,17 @@ class RecommendationSignalsTests {
     f.cart(1);
     f.place(PaymentMethod.COD);
 
-    var original = new RecommendationSignals(f.events, f.orderRows, session(firstSession));
+    var original = new RecommendationSignals(f.events, f.orderRows, f.profiles, session(firstSession));
     var result = f.tx.read(() -> original.collect(f.shoppers.optional(), Set.of(f.product), f.clock.instant()));
     assertFalse(result.returningCustomer());
-    assertEquals(List.of(LocalDate.parse("2026-10-23"), LocalDate.parse("2026-10-21")),
+    assertEquals(List.of(LocalDate.parse("2026-10-24"), LocalDate.parse("2026-10-23"), LocalDate.parse("2026-10-21")),
         result.purchases().stream().map(basket -> basket.day()).toList());
     assertTrue(result.purchases().stream().allMatch(basket -> basket.productIds().equals(List.of(f.product))));
     assertEquals(Map.of(f.product, 2), result.recentSales());
-    assertEquals(2, result.purchaseDays365());
-    assertEquals(2, result.purchaseHistory().getFirst().purchaseDays());
+    assertEquals(3, result.purchaseDays365());
+    assertEquals(3, result.purchaseHistory().getFirst().purchaseDays());
 
-    var returning = new RecommendationSignals(f.events, f.orderRows, session(f.clock.instant()));
+    var returning = new RecommendationSignals(f.events, f.orderRows, f.profiles, session(f.clock.instant()));
     assertTrue(f.tx.read(() -> returning.collect(f.shoppers.optional(), Set.of(), f.clock.instant()))
         .returningCustomer());
     f.identity.remove();
@@ -54,6 +54,33 @@ class RecommendationSignalsTests {
   }
 
   @Test
+  void successfulCheckoutSuppliesPersonalPurchaseImmediatelyAndCancellationRemovesIt() {
+    var f = new BackendFixture();
+    var signals = new RecommendationSignals(f.events, f.orderRows, f.profiles, () -> null);
+    var eligible = Set.of(f.product);
+    f.cart(1);
+    var cod = f.place(PaymentMethod.COD);
+    assertEquals(OrderStatus.CONFIRMED, cod.getStatus());
+    assertFalse(cod.getPayment().isPaid());
+    var placed = f.tx.read(() -> signals.collect(f.shoppers.optional(), eligible, f.clock.instant()));
+    assertEquals(List.of(f.product), placed.purchases().getFirst().productIds());
+    assertEquals(1, placed.purchaseDays365());
+    assertTrue(placed.recentSales().isEmpty());
+    f.orders.cancelOrder(cod.getId());
+    var cancelled = f.tx.read(() -> signals.collect(f.shoppers.optional(), eligible, f.clock.instant()));
+    assertTrue(cancelled.purchaseHistory().isEmpty());
+    f.cart(1);
+    var card = f.place(PaymentMethod.CARD);
+    assertTrue(card.getPayment().isPaid());
+    var paid = f.tx.read(() -> signals.collect(f.shoppers.optional(), eligible, f.clock.instant()));
+    assertEquals(f.product, paid.purchaseHistory().getFirst().productId());
+    assertTrue(paid.recentSales().isEmpty());
+    f.orders.cancelOrder(card.getId());
+    var refunded = f.tx.read(() -> signals.collect(f.shoppers.optional(), eligible, f.clock.instant()));
+    assertTrue(refunded.purchaseHistory().isEmpty());
+  }
+
+  @Test
   void activityUsesRecentUniqueEventsForCandidates() {
     var f = new BackendFixture();
     event(f, "VIEW");
@@ -61,12 +88,62 @@ class RecommendationSignalsTests {
     event(f, "CLICK");
     event(f, "CLICK");
     event(f, "IMPRESSION");
-    var signals = new RecommendationSignals(f.events, f.orderRows, () -> null);
+    var signals = new RecommendationSignals(f.events, f.orderRows, f.profiles, () -> null);
     var allowed = Set.of(f.product);
     var result = f.tx.read(() -> signals.collect(f.shoppers.optional(), allowed, f.clock.instant()));
     assertEquals(Map.of(f.product, 2), result.recentActivity());
     assertEquals(List.of("CLICK", "VIEW"),
         result.interactions().stream().map(interaction -> interaction.kind()).toList());
+  }
+
+  @Test
+  void mergedGuestEventsRemainPersonalSignalsAcrossLoginsAndDeduplicateAcrossOwners() {
+    var f = new BackendFixture();
+    var signals = new RecommendationSignals(f.events, f.orderRows, f.profiles, () -> null);
+    String otherProduct = f.addProduct("Other style", "Brand B");
+    String otherCustomer = f.accounts.register("other-buyer@example.test", "password", "Other buyer", "0901000004").getId();
+    f.identity.remove();
+    var firstGuest = f.profileService.startProfile();
+    f.profile.set(firstGuest.profileId());
+    event(f, "CLICK");
+    event(f, "VIEW");
+    f.wishlists.addToWishlist(f.product);
+    f.cart(1);
+    f.identity.set(f.customer);
+    f.profileService.mergeIntoCurrentUser(firstGuest.profileId());
+    f.profile.remove();
+    var merged = f.tx.read(() -> signals.collect(f.shoppers.optional(), Set.of(f.product), f.clock.instant()));
+    assertEquals(Set.of("CLICK", "VIEW", "FAVORITE", "ADD_TO_CART"),
+        Set.copyOf(merged.interactions().stream().map(interaction -> interaction.kind()).toList()));
+    assertEquals(4, merged.interactions().size());
+
+    f.identity.remove();
+    var secondGuest = f.profileService.startProfile();
+    f.profile.set(secondGuest.profileId());
+    event(f, "CLICK");
+    f.wishlists.addToWishlist(otherProduct);
+    f.identity.set(f.customer);
+    f.profileService.mergeIntoCurrentUser(secondGuest.profileId());
+    f.profile.remove();
+    event(f, "VIEW");
+    var returning = f.tx.read(() -> signals.collect(f.shoppers.optional(), Set.of(f.product, otherProduct), f.clock.instant()));
+    assertEquals(5, returning.interactions().size());
+    assertTrue(returning.interactions().stream().anyMatch(interaction ->
+        interaction.productId().equals(otherProduct) && interaction.kind().equals("FAVORITE")));
+    // The original event provenance and profile-to-account association remain persisted.
+    assertEquals(f.customer, f.tx.read(() -> f.profiles.getById(firstGuest.profileId()).getMergedInto()));
+    assertTrue(f.tx.read(() -> f.events.findAll().stream().anyMatch(event ->
+        event.getOwnerKey().equals("profile:" + firstGuest.profileId()))));
+
+    f.identity.set(otherCustomer);
+    assertTrue(f.tx.read(() -> signals.collect(f.shoppers.optional(), Set.of(f.product), f.clock.instant())).interactions().isEmpty());
+    f.identity.remove();
+    f.profile.set(f.profileService.startProfile().profileId());
+    assertTrue(f.tx.read(() -> signals.collect(f.shoppers.optional(), Set.of(f.product), f.clock.instant())).interactions().isEmpty());
+    f.identity.set(f.customer);
+    f.profile.remove();
+    assertEquals(returning.interactions(), f.tx.read(() ->
+        signals.collect(f.shoppers.optional(), Set.of(f.product, otherProduct), f.clock.instant())).interactions());
   }
 
   @Test
@@ -82,7 +159,7 @@ class RecommendationSignalsTests {
             Money.of(100000), List.of(variant), List.of()));
       }
     });
-    var signals = new RecommendationSignals(f.events, f.orderRows, () -> null);
+    var signals = new RecommendationSignals(f.events, f.orderRows, f.profiles, () -> null);
     var service = new RecommendationService(f.products, f.orderRows, f.behaviors, f.recommendationRows,
         f.tx, f.shoppers, context -> {
           assertEquals(200, context.candidates().size());

@@ -9,7 +9,7 @@ import group3.application.port.recommendation.RecommendationSignalReader;
 import group3.application.port.security.CurrentProfile;
 import group3.application.profile.Shopper;
 import group3.domain.order.Order;
-import group3.domain.order.OrderStatus;
+import group3.domain.profile.VisitorProfile;
 import group3.domain.tracking.EventType;
 import group3.domain.tracking.InteractionEvent;
 import java.time.Duration;
@@ -37,12 +37,15 @@ public final class RecommendationSignals {
 
   private final Repository<InteractionEvent> events;
   private final Repository<Order> orders;
+  private final Repository<VisitorProfile> profiles;
   private final CurrentProfile sessions;
 
   public RecommendationSignals(
-      Repository<InteractionEvent> events, Repository<Order> orders, CurrentProfile sessions) {
+      Repository<InteractionEvent> events, Repository<Order> orders,
+      Repository<VisitorProfile> profiles, CurrentProfile sessions) {
     this.events = events;
     this.orders = orders;
+    this.profiles = profiles;
     this.sessions = sessions;
   }
 
@@ -63,8 +66,7 @@ public final class RecommendationSignals {
       reader.recentSales(window, now).forEach((id, count) -> { if (eligible.contains(id)) sales.put(id, count); });
     } else for (Order order : orders.findAll()) {
       Instant placed = order.getCreatedAt();
-      if (order.getStatus() != OrderStatus.DELIVERED || !order.getPayment().isPaid()
-          || placed.isAfter(now)) continue;
+      if (!order.isConfirmedPurchase() || placed.isAfter(now)) continue;
       String buyer = order.getCustomer().getId();
       boolean own = buyer.equals(customerId);
       if (!own && placed.isBefore(window)) continue;
@@ -73,7 +75,7 @@ public final class RecommendationSignals {
       for (var item : order.getItems()) {
         String product = item.getVariant().getProduct().getId();
         if (own) baskets.computeIfAbsent(purchasedOn, unused -> new TreeSet<>()).add(product);
-        if (!placed.isBefore(window) && eligible.contains(product)
+        if (order.isSettledPurchase() && !placed.isBefore(window) && eligible.contains(product)
             && counted.add(new Sale(buyer, product, purchasedOn))) {
           sales.merge(product, 1, Integer::sum);
         }
@@ -97,14 +99,29 @@ public final class RecommendationSignals {
             .thenComparing(Comparator.comparingInt(PurchasedProduct::purchaseDays).reversed())
             .thenComparing(PurchasedProduct::productId))
         .toList();
-    ActivitySummary activity = recentActivity(shopper.map(Shopper::ownerKey).orElse(null), eligible, window, now);
+    ActivitySummary activity = recentActivity(interactionOwners(shopper), eligible, window, now);
     return new Signals(observed, returning, purchaseDays, activity.history(), sales, activity.totals(),
         purchaseDays365, purchaseHistory);
   }
 
-  private ActivitySummary recentActivity(String owner, Set<String> eligible, Instant window, Instant now) {
+  /** A signed-in customer also owns events from every previously merged visitor profile. */
+  private Set<String> interactionOwners(Optional<Shopper> shopper) {
+    if (shopper.isEmpty()) return Set.of();
+    Shopper current = shopper.get();
+    if (current.isAnonymous()) return Set.of(current.ownerKey());
+    Set<String> owners = new HashSet<>();
+    owners.add(current.ownerKey());
+    String customerId = current.customer().getId();
+    profiles.findAll().stream()
+        .filter(profile -> customerId.equals(profile.getMergedInto()))
+        .map(profile -> Shopper.profileKey(profile.getId()))
+        .forEach(owners::add);
+    return owners;
+  }
+
+  private ActivitySummary recentActivity(Set<String> owners, Set<String> eligible, Instant window, Instant now) {
     if (events instanceof RecommendationSignalReader reader) {
-      var activity = reader.recentActivity(owner, window, now);
+      var activity = reader.recentActivity(owners, window, now);
       Map<String,Integer> filtered = new HashMap<>();
       activity.totals().forEach((id, count) -> { if (eligible.contains(id)) filtered.put(id,count); });
       return new ActivitySummary(activity.history(), filtered);
@@ -119,8 +136,10 @@ public final class RecommendationSignals {
       String product = event.getProductId();
       if (at.isBefore(profileCutoff) || at.isAfter(now) || !ENGAGEMENT.contains(type)) continue;
       Activity key = new Activity(event.getOwnerKey(), product, type, day(at));
-      if (key.owner().equals(owner)) {
-        history.merge(key, at, (left, right) -> left.isAfter(right) ? left : right);
+      if (owners.contains(key.owner())) {
+        // The same action on a given article/day remains one personal signal across guest and account owners.
+        history.merge(new Activity(null, product, type, day(at)), at,
+            (left, right) -> left.isAfter(right) ? left : right);
       }
       if (!at.isBefore(window) && eligible.contains(product) && seen.add(key)) {
         weights.merge(product, type.getWeight(), Integer::sum);
