@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from collections import OrderedDict
 from pathlib import Path
 from threading import Lock
@@ -31,7 +32,8 @@ def create_app(release: Release) -> FastAPI:
     @app.get("/health")
     def health():
         return {
-            "status": "UP", "version": release.version, "release": release.manifest["release"],
+            "status": "UP", "build_id": os.getenv("RECOMMENDATION_BUILD_ID"),
+            "version": release.version, "release": release.manifest["release"],
             "article_count": release.manifest["article_count"],
             "cutoff": release.manifest["training_cutoff_exclusive"],
             "algorithm": algorithm or "hybrid_v2",

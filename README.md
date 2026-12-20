@@ -2,6 +2,16 @@
 
 A fashion e-commerce platform with an integrated recommendation system, designed around a Java backend, a PostgreSQL database, and an independent recommendation component.
 
+## Cập nhật server đang chạy PostgreSQL và web
+
+Nếu Java đang gọi dịch vụ Python trên cùng máy, sau khi pull chỉ cần chạy lệnh sau ở gốc repo để cập nhật recommendation. Giữ nguyên tiến trình Java đang phục vụ web.
+
+```sh
+python3 main.py --recommendation-only
+```
+
+Khi khởi động cả web, dùng `python3 main.py --no-browser`. Launcher dùng lại biến môi trường hiện có hoặc đọc `.env` ở gốc repo theo [mẫu cấu hình](.env.example). Launcher tự kiểm tra và cập nhật container local khi cần. Máy cần JDK 25, Python 3, Docker Compose v2 trở lên và database đã áp dụng V008. Xem [hướng dẫn cấu hình một hoặc hai máy](deployment/recommendation/README.md). Trên Windows có thể dùng `python` thay cho `python3`.
+
 ## Chạy cửa hàng trên trình duyệt
 
 Cài JDK 25 rồi chạy từ gốc repo.

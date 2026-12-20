@@ -11,7 +11,8 @@ from sklearn.preprocessing import normalize
 
 from .content import input_from_product
 from .contract import Placement, RankedItem, RecommendationResponse, Stage
-from .hybrid import (CF, CONTENT, POPULAR, REPEAT, SEQUENCE, STORE_TIMEZONE,
+from .discovery import Discovery
+from .hybrid import (CF, CONTENT, POPULAR, QUOTA, REPEAT, SEQUENCE, STORE_TIMEZONE,
                      HybridRanker, Ranking, best_matches, interaction_seeds, rank_items, take_unique)
 
 
@@ -36,6 +37,8 @@ class CohortRanker(HybridRanker):
         history = self.models.popularity_historical
         active = np.flatnonzero(history > 0)
         self.popular_rows = active[np.lexsort((active, -history[active], -recent[active]))]
+        self.discovery = Discovery(self.ids, self.models)
+        self.related_family = self.discovery.family
 
     def purchase_profile(self, request):
         signals = request.signals
@@ -142,20 +145,42 @@ class CohortRanker(HybridRanker):
                 choices.append((item, score))
         return [item for item, _ in sorted(choices, key=lambda value: (-value[1], value[0]))]
 
+    def content(self, request, profile, eligible):
+        blended = super().content(request, profile, eligible)
+        if request.placement != Placement.RELATED:
+            return blended
+        # Keep candidates for the open detail page even with a strong prior profile.
+        anchor = self.discovery.neighbors(self, [request.anchor.product_id], eligible, 8)
+        return take_unique(chain(anchor, blended), QUOTA[CONTENT])
+
+    def rank_result(self, request, result):
+        if request.placement != Placement.RELATED:
+            return super().rank_result(request, result)
+        ranked, weights = rank_items(result, self.budget)
+        return self.discovery.arrange(ranked, [request.anchor.product_id], request.limit,
+                                      self.offset, single_slots=4), weights
+
     def recommend(self, request, catalog_eligibility=None):
-        # Related products and cart recommendations have a different intent from next-week purchase.
-        if request.placement in (Placement.RELATED, Placement.CART):
+        if request.placement == Placement.CART:
             return super().recommend(request, catalog_eligibility)
         started = perf_counter()
         eligible = catalog_eligibility
         if eligible is None:
             eligible = self.eligibility_for(request.catalog.eligible_product_ids if request.catalog is not None
                                             else (item.product_id for item in request.candidates))
+        if request.placement == Placement.RELATED:
+            observed = request.signals.observed_on or datetime.now(STORE_TIMEZONE).date()
+            recent = interaction_seeds(request, observed, self.discovery.family)
+            eligible = self.discovery.unseen(eligible, [request.anchor.product_id, *recent])
+            return super().recommend(request, eligible)
         days, history, seeds, seen, basket = self.purchase_profile(request)
         activity = {}
+        discovery_catalog = eligible
         if request.placement == Placement.PERSONALIZED:
             observed = request.signals.observed_on or datetime.now(STORE_TIMEZONE).date()
-            activity = interaction_seeds(request, observed)
+            activity = interaction_seeds(request, observed, self.discovery.family)
+            if activity:
+                discovery_catalog = self.discovery.unseen(eligible, activity)
         # The first interacted article introduces content matches; additional articles increase their influence.
         activity_weight = min(0.8, 0.2 + 0.15 * len(activity)) if activity else 0.0
         if activity:
@@ -168,7 +193,9 @@ class CohortRanker(HybridRanker):
                 combined[item] = combined.get(item, 0.0) + activity_seed_weight * weight / activity_total
             seeds = combined
             seen = seen | set(activity)
-        popular = self.cohort_popularity(request, eligible)
+        popular = self.cohort_popularity(request, discovery_catalog)
+        # Paid articles still participate in repeat/sequence fusion. Exclude recently
+        # viewed styles from display only after all purchase signals have been scored.
         repeat = [item for item in history if item in eligible.product_ids]
         stage = Stage.COLD_START
         rankings = {POPULAR: popular}
@@ -187,11 +214,15 @@ class CohortRanker(HybridRanker):
         else:
             route = "hybrid"
             stage = Stage.PERSONALIZED if days >= self.min_days or len(activity) >= 3 else Stage.FIRST_INTERACTIONS
-            known_scores, external_scores = self.content_scores(request, seeds, eligible)
+            known_scores, external_scores = self.content_scores(request, seeds, discovery_catalog)
             content = self.retrieve_content(known_scores, external_scores, seeds)
+            if len(activity) > 1:
+                quota = self.quotas[CONTENT]
+                neighbors = self.discovery.neighbors(self, activity, discovery_catalog, quota)
+                content = take_unique(chain(neighbors, content), quota)
             cf = []
             if len(seeds) >= self.scoring["cf_min_seeds"]:
-                cf, _ = self.graph_order(self.models.collaborative, seeds, eligible.product_ids, seen)
+                cf, _ = self.graph_order(self.models.collaborative, seeds, discovery_catalog.product_ids, seen)
             rankings.update({CONTENT: content, REPEAT: repeat, CF: cf[:self.quotas[CF]]})
             pool = take_unique(chain((item for source, quota in self.quotas.items()
                                       for item in rankings[source][:quota]), popular), self.budget)
@@ -223,7 +254,10 @@ class CohortRanker(HybridRanker):
             weights.update({CF: cf_weight * (1 - seq_weight), SEQUENCE: seq_weight})
             unavailable = [source for source, weight in weights.items() if weight and not rankings.get(source)]
             result = Ranking(stage, pool, rankings, weights, unavailable, eligible)
-            items, weights = rank_items(result, request.limit)
+            items, weights = rank_items(result, self.budget if activity else request.limit)
+            if activity:
+                items = [item for item in items if item.product_id in discovery_catalog.product_ids]
+                items = self.discovery.arrange(items, activity, request.limit, self.offset)
         if route != "hybrid":
             repeated = len(set(pool) & set(repeat)) if days else 0
             retrieval_counts = {POPULAR: len(pool) - repeated}

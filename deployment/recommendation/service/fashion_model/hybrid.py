@@ -64,7 +64,7 @@ def take_unique(products, limit):
     return list(result)
 
 
-def interaction_seeds(request: RecommendationRequest, observed: date) -> dict[str, float]:
+def interaction_seeds(request: RecommendationRequest, observed: date, family=None) -> dict[str, float]:
     """Keep the strongest recent interaction per article, with time decay."""
     seeds = {}
 
@@ -81,18 +81,30 @@ def interaction_seeds(request: RecommendationRequest, observed: date) -> dict[st
     for i, product in enumerate(take_unique(request.recent_product_ids, MAX_SEEDS)):
         if product not in seeds:
             add(product, 1 / (1 + 0.15 * i))
+    if family is not None:
+        # Java sends interactions newest first, even when their calendar day is identical.
+        # Keep the most recent colour and the strongest action, once per style.
+        styles = {}
+        for product in chain((e.product_id for e in request.signals.interactions), request.recent_product_ids, seeds):
+            if product in seeds:
+                key = family(product)
+                latest, strongest = styles.get(key, (product, 0.0))
+                styles[key] = latest, max(strongest, seeds[product])
+        adjusted = {product: weight / (1 + 0.10 * position)
+                    for position, (product, weight) in enumerate(styles.values())}
+        return dict(sorted(adjusted.items(), key=lambda pair: -pair[1])[:MAX_SEEDS])
     selected = sorted(seeds, key=lambda product: (-seeds[product], product))[:MAX_SEEDS]
     return {product: seeds[product] for product in selected}
 
 
-def build_profile(request: RecommendationRequest) -> Profile:
+def build_profile(request: RecommendationRequest, family=None) -> Profile:
     observed = request.signals.observed_on or datetime.now(STORE_TIMEZONE).date()
     purchases = defaultdict(set)
     for basket in request.signals.purchases:
         if basket.day <= observed:
             purchases[basket.day].update(basket.product_ids)
     purchases = dict(sorted(purchases.items(), reverse=True))
-    seeds = interaction_seeds(request, observed)
+    seeds = interaction_seeds(request, observed, family)
 
     def add(product, weight):
         seeds[product] = max(seeds.get(product, 0.0), weight)
@@ -105,6 +117,8 @@ def build_profile(request: RecommendationRequest) -> Profile:
     if request.placement == Placement.RELATED:
         anchor_id = request.anchor.product_id
         seeds.pop(anchor_id, None)
+        if family is not None:
+            seeds = {p: w for p, w in seeds.items() if family(p) != family(anchor_id)}
         selected = sorted(seeds, key=lambda product: (-seeds[product], product))[:MAX_SEEDS - 1]
         # A new style adds 25% of personal context, capped at 80% so the viewed item stays relevant.
         personalization = min(0.8, 0.25 * len(selected))
@@ -117,6 +131,8 @@ def build_profile(request: RecommendationRequest) -> Profile:
 
 
 class HybridRanker:
+    related_family = None
+
     def __init__(self, release: Release):
         self.release = release
         self.models = release.models
@@ -160,7 +176,7 @@ class HybridRanker:
                     known[row] = False
             eligible = Eligibility(eligible.product_ids - exclusions, known, int(known.sum()))
 
-        profile = build_profile(request)
+        profile = build_profile(request, self.related_family if request.placement == Placement.RELATED else None)
         stage = Stage.COLD_START
         if profile.seeds or request.preferred_category_ids or request.preferred_brands:
             stage = Stage.FIRST_INTERACTIONS
@@ -325,10 +341,13 @@ class HybridRanker:
             supported += found
         return sorted(scores, key=lambda item: (-scores[item], item)), supported
 
+    def rank_result(self, request, result):
+        return rank_items(result, request.limit)
+
     def recommend(self, request: RecommendationRequest, catalog_eligibility: Eligibility | None = None) -> RecommendationResponse:
         started = perf_counter()
         result = self.prepare(request, catalog_eligibility)
-        items, weights = rank_items(result, request.limit)
+        items, weights = self.rank_result(request, result)
         fallback_reason = None
         unavailable = result.unavailable if result.candidates else []
         if result.candidates and not weights:

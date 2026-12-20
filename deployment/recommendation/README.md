@@ -1,5 +1,40 @@
 # Chạy Recommendation Service cạnh PostgreSQL
 
+## Cập nhật nhanh trên máy đã có schema V008
+
+Chạy tại thư mục gốc repo. Dùng Docker Compose v2 trở lên, giữ nguyên database và cấu hình Tailscale. Nếu Java đang dùng HTTP tới container trên cùng máy, có thể giữ web đang chạy và chỉ cập nhật dịch vụ Python.
+
+```sh
+git pull --ff-only
+python3 main.py --recommendation-only
+curl -fsS http://127.0.0.1:8001/health
+```
+
+Lệnh trên so sánh `build_id` tại `/health` với nội dung hai ZIP, Dockerfile, Compose và danh sách thư viện. Nếu bản đang chạy khớp và khỏe, launcher bỏ qua bước build. Lần đầu chuyển từ container cũ sẽ cập nhật một lần. Khi thay container, một vài request có thể dùng luật dự phòng trong lúc Python khởi động. Java tự gửi lại catalog khi cache mới còn trống. Phiên bản kỳ vọng là `1.3.0+2bb50226691f`.
+
+Khi cần khởi động cả web, dừng tiến trình web cũ trên cùng cổng rồi chạy `python3 main.py --no-browser`. Lệnh này đã bao gồm kiểm tra recommendation. Giữ `--lan` nếu đang phục vụ trực tiếp qua địa chỉ LAN. Nếu Tailscale Serve đang chuyển tiếp đến localhost, giữ bind mặc định.
+
+- Biến môi trường đã export được ưu tiên. Để lưu cấu hình một lần, sao chép [mẫu](../../.env.example) thành `.env` ở gốc repo nếu chưa có file và điền JDBC URL, role và mật khẩu hiện có. Trên Linux dùng `chmod 600 .env`. Không commit file này.
+- Mặc định launcher dùng HTTP trên `127.0.0.1:8001`. Nếu đã đổi IP hoặc cổng container, giữ nguyên `RECOMMENDATION_BIND_IP` và `RECOMMENDATION_PORT` trên máy chạy Docker. Tránh mở cổng model ra Internet.
+- Khi chạy Java trên máy khác, đặt `FASHION_RECOMMENDATION_URL=http://<IP-riêng>:8001/v1/recommendations` và `RECOMMENDATION_MANAGED=false` trên máy Java. Chạy lệnh cập nhật container trên máy Python. Dùng `FASHION_RECOMMENDATION_PROVIDER=rules` nếu chủ động chọn chế độ không cần model.
+- Launcher không chạy migration hay tạo lại PostgreSQL. Với server đã có dữ liệu, giữ nguyên cấu hình import catalog trước đây.
+
+## Kiểm tra thay đổi thuật toán
+
+`PERSONALIZED` gom màu theo mã sản phẩm H&M, ưu tiên tương tác gần đây và tìm các mẫu gần từng sản phẩm đã tương tác. Tám vị trí đầu luân phiên theo loại sản phẩm còn hàng. Khi có đủ ứng viên thuộc ba loại, mỗi loại xuất hiện tối đa ba lần. `RELATED` ưu tiên bốn mẫu cùng loại với trang chi tiết đang mở. Hai danh sách loại mẫu vừa tương tác và các màu khác của mẫu đó. `HOME` và `CART` giữ nguyên cách tính.
+
+Mã chạy trong container nằm ở [service/fashion_model](service/fashion_model). Khi sửa mã, chạy các lệnh dưới đây với Python đã cài [thư viện phục vụ](requirements-serve.txt). Commit cả mã và ZIP vừa đóng gói. Máy triển khai dùng trực tiếp ZIP trong Git.
+
+```sh
+python3 deployment/recommendation/package_service.py
+python3 deployment/recommendation/test_service.py -v
+python3 deployment/recommendation/test_launcher.py -v
+```
+
+Test dùng đúng artifact H&M và ba mã `0153115043`, `0403844001`, `0176209023`. Test cũng đảo thứ tự, thêm biến thể `0153115019`, kiểm tra catalog nhỏ và đối chiếu từng file trong ZIP với mã nguồn.
+
+## Cài đặt lần đầu hoặc triển khai thủ công
+
 Xem [kết quả benchmark tích hợp](BENCHMARK.md) trước khi triển khai trên máy chủ thực tế.
 
 Để triển khai hai máy, nâng database hiện hữu và chạy thử toàn bộ website, xem [hướng dẫn chi tiết](DEPLOYMENT_GUIDE.md). Dùng `benchmark_live.py` để đo HTTP qua backend thật sau khi triển khai.
@@ -54,7 +89,7 @@ Nếu Java cùng website được chạy bằng `python main.py`, đặt các bi
 curl 'http://127.0.0.1:8080/api/v1/recommendations/home?limit=12'
 ```
 
-Kiểm tra `model_version` bằng `1.2.0+2bb50226691f`, `items` có sản phẩm đang bán và dữ liệu fallback. Khi dịch vụ Python không khả dụng Java tự dùng luật dự phòng. Model nhận snapshot catalog bằng khóa cache, gửi lại full catalog nếu service khởi động lại hoặc cache bị loại bỏ. Backend luôn kiểm tra trạng thái bán và tồn kho theo revision PostgreSQL trước khi ghi request.
+Kiểm tra `model_version` bằng `1.3.0+2bb50226691f`, `items` có sản phẩm đang bán và dữ liệu fallback. Khi dịch vụ Python không khả dụng Java tự dùng luật dự phòng. Model nhận snapshot catalog bằng khóa cache, gửi lại full catalog nếu service khởi động lại hoặc cache bị loại bỏ. Backend luôn kiểm tra trạng thái bán và tồn kho theo revision PostgreSQL trước khi ghi request.
 
 ### Gợi ý dành cho khách hàng
 

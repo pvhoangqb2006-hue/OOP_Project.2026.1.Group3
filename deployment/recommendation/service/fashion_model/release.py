@@ -145,4 +145,4 @@ def load_release(path: Path) -> Release:
 
     models = Models(article_ids, recent, historical, vocabulary, content, collaborative, sequential)
     digest = hashlib.sha256(manifest_data).hexdigest()[:12]
-    return Release(models, manifest, f"1.2.0+{digest}")
+    return Release(models, manifest, f"1.3.0+{digest}")

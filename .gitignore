@@ -3,6 +3,7 @@ bin/
 target/
 out/
 *.class
+__pycache__/
 
 # IDE files
 .idea/
