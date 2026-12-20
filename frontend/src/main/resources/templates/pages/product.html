@@ -10,9 +10,9 @@
   </div>
   <div><a class="button" href="/">← Back to shop</a></div>
   <div class="details"><div class="gallery stack">
-    <div th:replace="~{catalog :: image(${page.gallery.currentImage()},${item.title})}"></div>
+    <div th:replace="~{catalog :: image(${page.gallery.currentImage()},${item.title},false)}"></div>
     <div class="row" th:if="${images.size() > 1}"><a class="thumb" th:each="url,n : ${images}" th:href="@{/product(id=${item.articleId},photo=${n.index},sku=${selected?.skuId},rec=${rec})}">
-      <div th:replace="~{catalog :: image(${url},${item.title})}"></div></a></div>
+      <div th:replace="~{catalog :: image(${url},${item.title},true)}"></div></a></div>
   </div><div class="info">
     <p class="eyebrow" th:text="${item.brand}"></p><h1 th:text="${item.title}"></h1><p class="price" th:text="${@display.money(selected != null ? selected.price : item.price)}"></p>
     <p th:if="${item.category}" class="muted" th:text="|Category · ${item.category.name}|"></p><p th:text="${item.description}"></p>
@@ -20,7 +20,7 @@
     <div class="stack" th:unless="${page.colors.isEmpty()}">
       <h3>Color</h3>
       <div class="row color-options" aria-label="Product colors">
-        <a th:each="color : ${page.colors}" class="color-option" th:with="imageSource=${@display.imageUrl(color.imageUrl)}"
+        <a th:each="color : ${page.colors}" class="color-option" th:with="imageSource=${@display.imageUrl(color.imageUrl,true)}"
            th:href="${color.selected} ? _ : @{/product(id=${color.articleId},size=${selected?.size})}"
            th:attr="aria-current=${color.selected ? 'true' : null}"
            th:title="${color.label}">

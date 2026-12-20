@@ -245,6 +245,14 @@ ON public.staging_articles (article_id);
   Restart with catalog import enabled to fill missing images for already
   imported products within the import limit. Products with an existing
   gallery keep it.
+- To share local H&M photos over LAN or Tailscale Funnel, set
+  `FASHION_CATALOG_IMAGE_DIRECTORY` to the absolute path of the dataset's
+  `images` directory. Keep `FASHION_CATALOG_IMAGE_BASE_URL` equal to the
+  original import prefix, for example `http://127.0.0.1:8000/`. The storefront
+  and public API translate matching URLs such as `images/010/0108775015.jpg`
+  to `/api/v1/catalog/images/0108775015.jpg` on the web server. Product lists
+  use `?thumbnail=true`. Only the storefront port needs forwarding. Existing
+  catalog records and external image URLs stay unchanged.
 - Set `FASHION_DEMO_SEED=true`, `FASHION_DEMO_ADMIN_EMAIL`, and
   `FASHION_DEMO_ADMIN_PASSWORD` to bootstrap a manager. In the PostgreSQL
   profile this creates only the manager, and a restart with the same email

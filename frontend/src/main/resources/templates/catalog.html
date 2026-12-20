@@ -1,9 +1,9 @@
 <!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
-<div class="image" th:fragment="image(url,title)" th:with="imageSource=${@display.imageUrl(url)}"><img th:if="${url != null and !url.isBlank()}" th:src="${imageSource}" th:alt="${title}" loading="lazy" decoding="async"><span th:unless="${url != null and !url.isBlank()}">No image</span></div>
+<div class="image" th:fragment="image(url,title,thumbnail)" th:with="imageSource=${@display.imageUrl(url,thumbnail)}"><img th:if="${url != null and !url.isBlank()}" th:src="${imageSource}" th:alt="${title}" loading="lazy" decoding="async"><span th:unless="${url != null and !url.isBlank()}">No image</span></div>
 
 <article class="product" th:fragment="card(item,reason,rec)">
   <a th:href="@{/product(id=${item.articleId},rec=${rec})}">
-    <div th:replace="~{catalog :: image(${item.imageUrl},${item.title})}"></div>
+    <div th:replace="~{catalog :: image(${item.imageUrl},${item.title},true)}"></div>
     <span th:if="${reason}" class="badge" th:text="${@display.reason(reason)}"></span>
     <strong th:text="${item.title}"></strong>
     <span class="muted" th:text="${layout.navigation.appearance(item.articleId)}"></span>

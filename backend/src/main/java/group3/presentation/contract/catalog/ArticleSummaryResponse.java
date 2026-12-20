@@ -2,6 +2,7 @@ package group3.presentation.contract.catalog;
 
 import group3.domain.catalog.Product;
 import group3.presentation.contract.common.MoneyResponse;
+import tools.jackson.databind.annotation.JsonSerialize;
 
 /**
  * Dữ liệu tóm tắt sản phẩm để hiển thị trong danh sách; gồm giá, ảnh và trạng thái có thể mua.
@@ -17,7 +18,7 @@ import group3.presentation.contract.common.MoneyResponse;
 public record ArticleSummaryResponse(
     String articleId,
     String title,
-    String imageUrl,
+    @JsonSerialize(converter = CatalogImageUrl.class) String imageUrl,
     MoneyResponse price,
     String priceKind,
     String availability,

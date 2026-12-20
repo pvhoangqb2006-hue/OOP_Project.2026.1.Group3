@@ -3,6 +3,7 @@ package group3.presentation.contract.catalog;
 import group3.domain.catalog.Product;
 import group3.presentation.contract.common.MoneyResponse;
 import java.util.List;
+import tools.jackson.databind.annotation.JsonSerialize;
 
 /**
  * Dữ liệu chi tiết sản phẩm, gồm mô tả, thương hiệu, danh mục, ảnh, giá, khả năng mua và danh sách các SKU.
@@ -23,14 +24,14 @@ public record ArticleDetailResponse(
     String articleId,
     String title,
     String description,
-    String imageUrl,
+    @JsonSerialize(converter = CatalogImageUrl.class) String imageUrl,
     MoneyResponse price,
     String availability,
     boolean purchasable,
     List<SkuResponse> skus,
     String brand,
     CategoryResponse category,
-    List<String> images) {
+    @JsonSerialize(contentConverter = CatalogImageUrl.class) List<String> images) {
   /**
    * Ánh xạ sản phẩm và từng SKU, suy ra còn hàng và khả năng mua từ trạng thái/tồn kho.
    */

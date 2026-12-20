@@ -8,6 +8,7 @@ import group3.application.catalog.CatalogService;
 import group3.domain.catalog.ProductSort;
 import group3.configuration.demo.DemoDataset;
 import group3.presentation.contract.catalog.ArticleSummaryResponse;
+import group3.presentation.contract.catalog.CatalogImageUrl;
 import group3.presentation.contract.common.MoneyResponse;
 import group3.presentation.contract.recommendation.RecommendationResponse;
 import group3.application.recommendation.RecommendationService;
@@ -166,13 +167,16 @@ class CatalogPages {
 @Component("display")
 class StoreDisplay {
   private final Optional<DemoDataset> dataset;
+  private final CatalogImageUrl catalogImages;
 
-  StoreDisplay(Optional<DemoDataset> dataset) {
+  StoreDisplay(Optional<DemoDataset> dataset, CatalogImageUrl catalogImages) {
     this.dataset = dataset;
+    this.catalogImages = catalogImages;
   }
 
-  public String imageUrl(String url) {
-    return dataset.map(source -> source.browserImage(url)).orElse(url);
+  public String imageUrl(String url, boolean thumbnail) {
+    return dataset.map(source -> source.browserImage(url))
+        .orElseGet(() -> catalogImages.browserImage(url, thumbnail));
   }
 
   public String money(MoneyResponse money) {

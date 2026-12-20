@@ -149,6 +149,23 @@ paths:
       responses:
         '204': {$ref: '#/components/responses/NoContent'}
         default: {$ref: '#/components/responses/Problem'}
+  /api/v1/catalog/images/{id}.jpg:
+    get:
+      tags: [Catalog]
+      operationId: getCatalogImage
+      summary: Ảnh JPEG của sản phẩm khi máy chủ có thư mục ảnh H&M
+      security: []
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, pattern: '^[0-9]{10}$'}}
+        - {name: thumbnail, in: query, schema: {type: boolean, default: false}}
+      responses:
+        '200':
+          description: Ảnh gốc hoặc ảnh xem trước rộng tối đa 400 pixel
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        '304': {description: Ảnh chưa thay đổi}
+        '404': {description: Không tìm thấy ảnh}
   /api/v1/catalog/articles:
     get:
       tags: [Catalog]
