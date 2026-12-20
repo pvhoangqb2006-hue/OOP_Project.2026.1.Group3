@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import socket
 import subprocess
 import sys
@@ -108,6 +107,13 @@ def connect_recommendation(env):
 class StorefrontHandler(BaseHTTPRequestHandler):
     """Forward browser pages, form posts and REST requests to the Java application."""
 
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # The browser or reverse proxy cancelled this request. Do not send another response.
+            self.close_connection = True
+
     def forward_request(self):
         if self.headers.get("Transfer-Encoding"):
             self.send_error(411, "Supply Content-Length for API requests")
@@ -126,9 +132,12 @@ class StorefrontHandler(BaseHTTPRequestHandler):
             "If-Match", "If-None-Match", "Idempotency-Key", "X-CSRF-TOKEN",
             "X-Request-Id", "Access-Control-Request-Method", "Access-Control-Request-Headers",
         ) if name in self.headers}
+        body = self.rfile.read(length) if length else None
+        if length and len(body) != length:
+            self.close_connection = True
+            return
         upstream = HTTPConnection("127.0.0.1", self.server.backend_port, timeout=60)
         try:
-            body = self.rfile.read(length) if length else None
             upstream.request(self.command, self.path, body=body, headers=headers)
             response = upstream.getresponse()
         except (OSError, HTTPException):
@@ -147,8 +156,22 @@ class StorefrontHandler(BaseHTTPRequestHandler):
                     self.send_header(name, value)
             self.end_headers()
             if self.command != "HEAD":
-                shutil.copyfileobj(response, self.wfile)
+                while True:
+                    try:
+                        chunk = response.read(64 * 1024)
+                    except (OSError, HTTPException) as error:
+                        # Headers have already been sent. An upstream failure must stay visible.
+                        self.log_error("Store API response interrupted: %s", error)
+                        self.close_connection = True
+                        return
+                    if not chunk:
+                        if response.length:
+                            self.log_error("Store API response missing %d bytes", response.length)
+                            self.close_connection = True
+                        break
+                    self.wfile.write(chunk)
         finally:
+            response.close()
             upstream.close()
 
     do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = forward_request
@@ -164,8 +187,10 @@ def wait_for_store(server, origin, backend_port):
                 catalog_ready = isinstance(json.load(response).get("items"), list)
             with urllib.request.urlopen(origin + "/", timeout=15) as response:
                 if catalog_ready and response.headers.get_content_type() == "text/html":
+                    # Closing after headers alone can interrupt the gateway's first page write.
+                    response.read()
                     return
-        except (OSError, ValueError, urllib.error.URLError):
+        except (OSError, HTTPException, ValueError, urllib.error.URLError):
             pass
         time.sleep(.4)
     raise RuntimeError("The storefront or catalog API did not become ready. See the backend output above.")
