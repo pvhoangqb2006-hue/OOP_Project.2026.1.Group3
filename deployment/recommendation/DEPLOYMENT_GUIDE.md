@@ -1,5 +1,7 @@
 # Hướng dẫn triển khai hệ thống trên hai máy
 
+Với máy đã áp dụng V008 và đang chạy web, xem [cập nhật nhanh](README.md#cập-nhật-nhanh-trên-máy-đã-có-schema-v008). Bản 1.3.0 dùng lại trọng số và dữ liệu hiện có.
+
 Hướng dẫn này dành cho trường hợp một thành viên sở hữu PostgreSQL đã import H&M và chạy Python Recommendation Service, thành viên còn lại chạy website Java. Hai máy kết nối qua LAN hoặc Tailscale. Nếu website cũng chạy trên database server, sử dụng loopback cho kết nối nội bộ.
 
 ## 1. Chuẩn bị
@@ -146,7 +148,7 @@ Kết quả mong đợi:
 ```json
 {
   "status": "UP",
-  "version": "1.2.0+2bb50226691f",
+  "version": "1.3.0+2bb50226691f",
   "release": "hm-cohort-tuned-20261218-135017-045d16",
   "article_count": 105542,
   "cutoff": "2020-09-23",
@@ -222,7 +224,7 @@ $result | Select-Object request_id, placement, model_version, fallback, fallback
 $result.items | ForEach-Object { $_.article | Select-Object article_id, title, purchasable }
 ```
 
-Kết quả thành công của mô hình có `model_version=1.2.0+2bb50226691f`, `fallback=False` trong HOME khi model khỏe, đủ 12 sản phẩm nếu catalog có đủ và tất cả `purchasable=True`. Trong log Python trên server có các lượt `POST /v1/recommendations`. `PARTIAL_MODEL_COVERAGE` ở một số gợi ý liên quan/giỏ có thể đi cùng đúng phiên bản model; `rules-1.0` biểu thị luật dự phòng Java.
+Kết quả thành công của mô hình có `model_version=1.3.0+2bb50226691f`, `fallback=False` trong HOME khi model khỏe, đủ 12 sản phẩm nếu catalog có đủ và tất cả `purchasable=True`. Trong log Python trên server có các lượt `POST /v1/recommendations`. `PARTIAL_MODEL_COVERAGE` ở một số gợi ý liên quan/giỏ có thể đi cùng đúng phiên bản model; `rules-1.0` biểu thị luật dự phòng Java.
 
 ### Kiểm tra bằng website
 
@@ -309,6 +311,6 @@ Chờ health của Python `UP`, gọi lại HOME. Java tự đồng bộ catalog
 
 - Dừng Java bằng Ctrl+C ở terminal `main.py` hoặc JAR.
 - Dừng Python bằng `docker compose -f deployment/recommendation/compose.yaml down`. Compose này độc lập với database đang chạy.
-- Lần nâng phiên bản tiếp theo, pull nhánh đã cập nhật, áp dụng migration mới nếu có, build lại Python bằng `docker compose -f deployment/recommendation/compose.yaml up -d --build --wait` và khởi động lại Java.
+- Khi chỉ thay đổi recommendation, pull nhánh đã cập nhật và chạy `python3 main.py --recommendation-only` trên máy Python. Khi thay đổi cả Java, khởi động lại web bằng `python3 main.py --no-browser` sau khi áp dụng migration mới nếu có.
 
 Chỉ cần chia sẻ địa chỉ mạng riêng, tên database và role runtime phù hợp cho thành viên chạy Java. Truyền mật khẩu qua kênh riêng hoặc công cụ quản lý secret. Database server giữ nguyên nguồn dữ liệu cửa hàng; mô hình refit được đóng trong package và chạy trên CPU.

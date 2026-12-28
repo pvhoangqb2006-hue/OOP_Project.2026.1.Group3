@@ -3,6 +3,7 @@ bin/
 target/
 out/
 *.class
+__pycache__/
 
 # IDE files
 .idea/
@@ -35,7 +36,6 @@ backend/src/main/frontend/generated/
 
 # Local datasets
 data/
-/data_demo/
 
 # Private backend design documents (local only)
 /backend/backend-design/

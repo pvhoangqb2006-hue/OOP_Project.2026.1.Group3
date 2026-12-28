@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 
-MODEL_VERSION = "1.2.0+2bb50226691f"
+MODEL_VERSION = "1.3.0+2bb50226691f"
 
 
 def request(url, expected_version, limit, timeout):
